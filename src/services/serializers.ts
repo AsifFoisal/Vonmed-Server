@@ -110,10 +110,7 @@ export function serializeDoctorCard(doc: AnyRecord): SerializedDoctorCard {
   };
 }
 
-export function serializeDoctorDetail(
-  doc: AnyRecord,
-  reviews: AnyRecord[]
-): AnyRecord {
+export function serializeDoctorDetail(doc: AnyRecord): AnyRecord {
   const status = (doc.doctorProfile?.verificationStatus ?? "pending") as VerificationStatus;
   return {
     ...serializeDoctorCard(doc),
@@ -124,7 +121,6 @@ export function serializeDoctorDetail(
       ratingAvg: num(doc.doctorProfile?.ratingAvg),
       ratingCount: num(doc.doctorProfile?.ratingCount),
     },
-    reviews: reviews.map(serializeReview),
   };
 }
 

@@ -72,10 +72,6 @@ export const doctorSlotsQuerySchema = z.object({
   date: z.preprocess(emptyToUndefined, dateStringSchema.optional()),
 });
 
-export const testimonialListQuerySchema = z.object({
-  limit: z.coerce.number().int().min(1).max(12).default(8),
-});
-
 export const doctorIdParamSchema = z.object({
   id: objectIdSchema("doctor id"),
 });
@@ -83,3 +79,7 @@ export const doctorIdParamSchema = z.object({
 export const paginationQuerySchema = z.object({
   ...paginationFields,
 });
+
+export type DoctorListQuery = z.infer<typeof doctorListQuerySchema>;
+export type FeaturedDoctorsQuery = z.infer<typeof featuredDoctorsQuerySchema>;
+export type DoctorSlotsQuery = z.infer<typeof doctorSlotsQuerySchema>;
