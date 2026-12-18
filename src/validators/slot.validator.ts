@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { SLOT_MODES } from "../types/domain";
+import { todayDhaka } from "../utils/dates";
 import { dateStringSchema, timeStringSchema } from "./common";
 
 const slotFeeSchema = z
@@ -21,6 +22,10 @@ export const createSlotSchema = z
     mode: z.enum(SLOT_MODES, {
       errorMap: () => ({ message: "Mode must be in-person or online." }),
     }),
+  })
+  .refine((value) => value.date >= todayDhaka(), {
+    path: ["date"],
+    message: "Date cannot be in the past.",
   })
   .refine((value) => value.endTime > value.startTime, {
     path: ["endTime"],

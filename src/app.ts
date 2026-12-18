@@ -11,6 +11,7 @@ import authRoutes from "./routes/auth.routes";
 import departmentRoutes from "./routes/department.routes";
 import doctorRoutes from "./routes/doctor.routes";
 import publicRoutes from "./routes/public.routes";
+import slotRoutes from "./routes/slot.routes";
 import userRoutes from "./routes/user.routes";
 
 export function createApp(): Express {
@@ -64,6 +65,7 @@ export function createApp(): Express {
   app.use("/api/users", userRoutes);
   app.use("/api/departments", departmentRoutes);
   app.use("/api/doctors", doctorRoutes);
+  app.use("/api/slots", slotRoutes);
   app.use("/api", publicRoutes);
 
   app.use(notFound);
