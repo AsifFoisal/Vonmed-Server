@@ -10,6 +10,10 @@ import {
   getMyAppointments,
 } from "../controllers/appointment.controller";
 import {
+  downloadInvoice,
+  downloadPrescription,
+} from "../controllers/pdf.controller";
+import {
   appointmentListQuerySchema,
   cancelAppointmentSchema,
   createAppointmentSchema,
@@ -34,6 +38,14 @@ router.patch(
   validate(idParamSchema, "params"),
   validate(cancelAppointmentSchema),
   cancelAppointment
+);
+
+// Authenticated PDF documents: patient owner, participating doctor or admin.
+router.get("/:id/invoice", validate(idParamSchema, "params"), downloadInvoice);
+router.get(
+  "/:id/prescription.pdf",
+  validate(idParamSchema, "params"),
+  downloadPrescription
 );
 
 // Shared detail: patient owner, participating doctor or admin.
