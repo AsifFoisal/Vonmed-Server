@@ -1,3 +1,4 @@
+import path from "node:path";
 import cors from "cors";
 import express, { type Express } from "express";
 import helmet from "helmet";
@@ -57,6 +58,19 @@ export function createApp(): Express {
   app.use(express.json({ limit: "1mb" }));
   app.use(express.urlencoded({ extended: false, limit: "1mb" }));
   app.use(sanitizeRequest);
+
+  // Bundled demo licence documents referenced by seeded doctor profiles.
+  // Served outside /api so they do not consume the API rate limit.
+  app.use(
+    "/licenses",
+    express.static(path.resolve(__dirname, "..", "public", "licenses"), {
+      index: false,
+      fallthrough: true,
+      setHeaders(res) {
+        res.setHeader("Cross-Origin-Resource-Policy", "cross-origin");
+      },
+    })
+  );
 
   // Health check stays outside the global rate limiter so Render probes never
   // consume the per-IP API quota.
