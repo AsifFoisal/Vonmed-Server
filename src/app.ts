@@ -7,6 +7,7 @@ import { errorHandler } from "./middlewares/errorHandler";
 import { notFound } from "./middlewares/notFound";
 import { globalRateLimiter } from "./middlewares/rateLimits";
 import { sanitizeRequest } from "./middlewares/sanitize";
+import analyticsRoutes from "./routes/analytics.routes";
 import appointmentRoutes from "./routes/appointment.routes";
 import authRoutes from "./routes/auth.routes";
 import departmentRoutes from "./routes/department.routes";
@@ -76,6 +77,7 @@ export function createApp(): Express {
   app.use("/api/saved-doctors", savedDoctorRoutes);
   app.use("/api/payments", paymentRoutes);
   app.use("/api/uploads", uploadRoutes);
+  app.use("/api/analytics", analyticsRoutes);
   app.use("/api", publicRoutes);
 
   app.use(notFound);

@@ -1,5 +1,6 @@
 import mongoose, { type FilterQuery, type PopulateOptions, type SortOrder, type Types } from "mongoose";
-import { Appointment, Payment, type IAppointment } from "../models";
+import { Appointment, Payment, Slot, type IAppointment } from "../models";
+import { isFutureDhakaDateTime } from "../utils/dates";
 import {
   serializeAppointment,
   serializeSlot,
@@ -116,6 +117,29 @@ export async function queryAppointmentList(options: AppointmentListOptions) {
     docs: docs as unknown as LeanRecord[],
     total,
   };
+}
+
+/**
+ * Side effects shared by every cancellation path (patient, operator, admin):
+ * - Release a future slot back to `open` (only when it is still `booked`).
+ * - Void any still-pending payment attempt; paid/refunded records are untouched.
+ */
+export async function releaseBookingResources(appointment: LeanRecord): Promise<void> {
+  if (
+    isFutureDhakaDateTime(
+      String(appointment.date),
+      String(appointment.startTime)
+    )
+  ) {
+    await Slot.updateOne(
+      { _id: appointment.slotId, status: "booked" },
+      { $set: { status: "open" } }
+    );
+  }
+  await Payment.updateMany(
+    { appointmentId: appointment._id, status: "pending" },
+    { $set: { status: "cancelled" } }
+  );
 }
 
 export { serializeSlot };

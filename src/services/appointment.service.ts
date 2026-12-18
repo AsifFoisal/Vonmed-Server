@@ -3,11 +3,10 @@ import { runInTransaction } from "../config/db";
 import {
   ACTIVE_APPOINTMENT_STATUS_LIST,
   Appointment,
-  Payment,
   Slot,
   type IAppointment,
 } from "../models";
-import { MESSAGES } from "../types/domain";
+import { MESSAGES, type AppointmentStatus } from "../types/domain";
 import { ApiError } from "../utils/ApiError";
 import type { AuthUserDocument } from "../utils/authUser";
 import { isFutureDhakaDateTime } from "../utils/dates";
@@ -17,11 +16,16 @@ import type {
   AppointmentListQuery,
   CancelAppointmentInput,
   CreateAppointmentInput,
+  OperatorAppointmentsQuery,
+  UpdateAppointmentStatusInput,
+  UpdateAttendanceInput,
+  UpsertPrescriptionInput,
 } from "../validators/appointment.validator";
 import {
   findAppointmentPopulated,
   idString,
   queryAppointmentList,
+  releaseBookingResources,
   serializeAppointments,
   APPOINTMENT_DOCTOR_POPULATE,
   APPOINTMENT_PATIENT_POPULATE,
@@ -272,19 +276,8 @@ export async function cancelMyAppointment(
     throw ApiError.conflict(CANCEL_NOT_ALLOWED_MESSAGE);
   }
 
-  // Release the reserved slot only when the consultation is still upcoming.
-  if (isFutureDhakaDateTime(updated.date, updated.startTime)) {
-    await Slot.updateOne(
-      { _id: updated.slotId, status: "booked" },
-      { $set: { status: "open" } }
-    );
-  }
-
-  // Unpaid booking attempts are voided; paid/refunded records are untouched.
-  await Payment.updateMany(
-    { appointmentId: updated._id, status: "pending" },
-    { $set: { status: "cancelled" } }
-  );
+  // Release future slot + void pending payment attempts.
+  await releaseBookingResources(updated as unknown as LeanRecord);
 
   const populated = await findAppointmentPopulated(String(updated._id));
   return {
@@ -293,4 +286,277 @@ export async function cancelMyAppointment(
       populated?.payment ?? null
     ),
   };
+}
+
+/* -------------------------------------------------------------------------- */
+/* Operator consultation management                                           */
+/* -------------------------------------------------------------------------- */
+
+/**
+ * Strict operator state machine:
+ * - confirmed → in-progress (start consultation)
+ * - confirmed → cancelled   (cancel before starting)
+ * - in-progress → completed (finish consultation)
+ * Every other transition is rejected with 409. Admins may only cancel a
+ * non-terminal appointment through the same endpoint.
+ */
+const OPERATOR_TRANSITIONS: Partial<Record<AppointmentStatus, AppointmentStatus[]>> = {
+  confirmed: ["in-progress", "cancelled"],
+  "in-progress": ["completed"],
+};
+
+const ADMIN_CANCELLABLE_STATUSES: AppointmentStatus[] = [
+  "pending",
+  "confirmed",
+  "in-progress",
+];
+
+const ATTENDANCE_ALLOWED_STATUSES: AppointmentStatus[] = [
+  "confirmed",
+  "in-progress",
+  "completed",
+];
+
+const PRESCRIPTION_ALLOWED_STATUSES: AppointmentStatus[] = [
+  "in-progress",
+  "completed",
+];
+
+const ATTENDANCE_STATUS_MESSAGE =
+  "Attendance can only be recorded for confirmed, in-progress or completed consultations.";
+const PRESCRIPTION_STATUS_MESSAGE =
+  "A prescription can only be issued while the consultation is in progress or completed.";
+
+async function serializeAppointmentById(appointmentId: string) {
+  const populated = await findAppointmentPopulated(appointmentId);
+  if (!populated) {
+    throw ApiError.notFound("Appointment not found.");
+  }
+  return serializeAppointment(populated.doc, populated.payment);
+}
+
+/** Operator patient queue, scoped to the authenticated doctor's own records. */
+export async function listOperatorAppointments(
+  doctorId: string,
+  query: OperatorAppointmentsQuery
+) {
+  const filter: FilterQuery<IAppointment> = { doctorId: toObjectId(doctorId) };
+  if (query.date) filter.date = query.date;
+  if (query.status) filter.status = query.status;
+
+  const { docs, total } = await queryAppointmentList({
+    filter,
+    sort: { date: -1, startTime: -1, createdAt: -1, _id: -1 },
+    skip: skipFor(query.page, query.limit),
+    limit: query.limit,
+  });
+
+  return {
+    appointments: await serializeAppointments(docs),
+    meta: buildPaginationMeta(query.page, query.limit, total),
+  };
+}
+
+/**
+ * Advance or cancel an appointment.
+ * - Operators (own appointments only) follow OPERATOR_TRANSITIONS.
+ * - Admins may cancel any appointment that is not already terminal.
+ * Cancellations free the future slot and void pending payment attempts.
+ */
+export async function updateAppointmentStatus(
+  appointmentId: string,
+  user: AuthUserDocument,
+  input: UpdateAppointmentStatusInput
+) {
+  const existing = await Appointment.findById(appointmentId).lean();
+  if (!existing) {
+    throw ApiError.notFound("Appointment not found.");
+  }
+
+  const isAdmin = user.role === "admin";
+  const isOwnerDoctor =
+    user.role === "operator" && String(existing.doctorId) === String(user._id);
+  if (!isAdmin && !isOwnerDoctor) {
+    throw ApiError.forbidden();
+  }
+
+  const cancelReason = (input.cancelReason ?? input.reason)?.trim();
+  const targetStatus = input.status;
+
+  if (isAdmin && !isOwnerDoctor) {
+    if (targetStatus !== "cancelled") {
+      throw ApiError.conflict(
+        "Administrators can only cancel an appointment from this endpoint."
+      );
+    }
+    if (!ADMIN_CANCELLABLE_STATUSES.includes(existing.status)) {
+      throw ApiError.conflict(
+        "Only active appointments can be cancelled by an administrator."
+      );
+    }
+
+    const updated = await Appointment.findOneAndUpdate(
+      { _id: appointmentId, status: { $in: ADMIN_CANCELLABLE_STATUSES } },
+      {
+        $set: {
+          status: "cancelled",
+          cancelledByRole: "admin",
+          ...(cancelReason ? { cancelReason } : {}),
+        },
+      },
+      { new: true }
+    ).lean();
+
+    if (!updated) {
+      throw ApiError.conflict(
+        "This appointment changed state in the meantime. Please refresh and try again."
+      );
+    }
+
+    await releaseBookingResources(updated as unknown as LeanRecord);
+    return { appointment: await serializeAppointmentById(String(updated._id)) };
+  }
+
+  const allowedNext = OPERATOR_TRANSITIONS[existing.status] ?? [];
+  if (!allowedNext.includes(targetStatus)) {
+    throw ApiError.conflict(
+      `An appointment with status "${existing.status}" cannot be changed to "${targetStatus}".`
+    );
+  }
+
+  const updateSet: {
+    status: AppointmentStatus;
+    cancelledByRole?: "operator";
+    cancelReason?: string;
+  } = { status: targetStatus };
+  if (targetStatus === "cancelled") {
+    updateSet.cancelledByRole = "operator";
+    if (cancelReason) updateSet.cancelReason = cancelReason;
+  }
+
+  const updated = await Appointment.findOneAndUpdate(
+    {
+      _id: appointmentId,
+      doctorId: toObjectId(String(user._id)),
+      status: existing.status,
+    },
+    { $set: updateSet },
+    { new: true }
+  ).lean();
+
+  if (!updated) {
+    const still = await Appointment.findById(appointmentId).lean();
+    if (!still) throw ApiError.notFound("Appointment not found.");
+    if (String(still.doctorId) !== String(user._id)) {
+      throw ApiError.forbidden();
+    }
+    throw ApiError.conflict(
+      "This appointment changed state in the meantime. Please refresh and try again."
+    );
+  }
+
+  if (targetStatus === "cancelled") {
+    await releaseBookingResources(updated as unknown as LeanRecord);
+  }
+
+  return { appointment: await serializeAppointmentById(String(updated._id)) };
+}
+
+/** Mark a patient present/absent for the operator's own consultation. */
+export async function updateAppointmentAttendance(
+  appointmentId: string,
+  doctorId: string,
+  input: UpdateAttendanceInput
+) {
+  const existing = await Appointment.findById(appointmentId)
+    .select("doctorId status")
+    .lean();
+  if (!existing) {
+    throw ApiError.notFound("Appointment not found.");
+  }
+  if (String(existing.doctorId) !== String(doctorId)) {
+    throw ApiError.forbidden();
+  }
+  if (!ATTENDANCE_ALLOWED_STATUSES.includes(existing.status)) {
+    throw ApiError.conflict(ATTENDANCE_STATUS_MESSAGE);
+  }
+
+  const updated = await Appointment.findOneAndUpdate(
+    {
+      _id: appointmentId,
+      doctorId: toObjectId(doctorId),
+      status: { $in: ATTENDANCE_ALLOWED_STATUSES },
+    },
+    { $set: { attendance: input.attendance } },
+    { new: true }
+  ).lean();
+
+  if (!updated) {
+    const still = await Appointment.findById(appointmentId)
+      .select("doctorId")
+      .lean();
+    if (!still) throw ApiError.notFound("Appointment not found.");
+    if (String(still.doctorId) !== String(doctorId)) {
+      throw ApiError.forbidden();
+    }
+    throw ApiError.conflict(ATTENDANCE_STATUS_MESSAGE);
+  }
+
+  return { appointment: await serializeAppointmentById(String(updated._id)) };
+}
+
+/** Issue or replace the prescription for an in-progress/completed consultation. */
+export async function upsertAppointmentPrescription(
+  appointmentId: string,
+  doctorId: string,
+  input: UpsertPrescriptionInput
+) {
+  const existing = await Appointment.findById(appointmentId)
+    .select("doctorId status")
+    .lean();
+  if (!existing) {
+    throw ApiError.notFound("Appointment not found.");
+  }
+  if (String(existing.doctorId) !== String(doctorId)) {
+    throw ApiError.forbidden();
+  }
+  if (!PRESCRIPTION_ALLOWED_STATUSES.includes(existing.status)) {
+    throw ApiError.conflict(PRESCRIPTION_STATUS_MESSAGE);
+  }
+
+  const advice = input.advice?.trim();
+  const notes = input.notes?.trim();
+  const prescription = {
+    medications: input.medications.map((medication) => ({
+      name: medication.name.trim(),
+      dosage: medication.dosage.trim(),
+      frequency: medication.frequency.trim(),
+      duration: medication.duration.trim(),
+    })),
+    ...(advice ? { advice } : {}),
+    ...(notes ? { notes } : {}),
+  };
+
+  const updated = await Appointment.findOneAndUpdate(
+    {
+      _id: appointmentId,
+      doctorId: toObjectId(doctorId),
+      status: { $in: PRESCRIPTION_ALLOWED_STATUSES },
+    },
+    { $set: { prescription } },
+    { new: true, runValidators: true }
+  ).lean();
+
+  if (!updated) {
+    const still = await Appointment.findById(appointmentId)
+      .select("doctorId")
+      .lean();
+    if (!still) throw ApiError.notFound("Appointment not found.");
+    if (String(still.doctorId) !== String(doctorId)) {
+      throw ApiError.forbidden();
+    }
+    throw ApiError.conflict(PRESCRIPTION_STATUS_MESSAGE);
+  }
+
+  return { appointment: await serializeAppointmentById(String(updated._id)) };
 }

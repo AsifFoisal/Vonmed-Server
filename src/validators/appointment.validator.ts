@@ -30,6 +30,20 @@ export const appointmentListQuerySchema = z.object({
   limit: paginationFields.limit,
 });
 
+export const operatorAppointmentsQuerySchema = z.object({
+  date: z.preprocess(emptyToUndefined, dateStringSchema.optional()),
+  status: z.preprocess(
+    emptyToUndefined,
+    z
+      .enum(APPOINTMENT_STATUSES, {
+        errorMap: () => ({ message: "Invalid appointment status filter." }),
+      })
+      .optional()
+  ),
+  page: paginationFields.page,
+  limit: paginationFields.limit,
+});
+
 export const cancelAppointmentSchema = z.object({
   reason: z
     .string()
@@ -104,5 +118,7 @@ export const upsertPrescriptionSchema = z.object({
 export type CreateAppointmentInput = z.infer<typeof createAppointmentSchema>;
 export type AppointmentListQuery = z.infer<typeof appointmentListQuerySchema>;
 export type CancelAppointmentInput = z.infer<typeof cancelAppointmentSchema>;
+export type OperatorAppointmentsQuery = z.infer<typeof operatorAppointmentsQuerySchema>;
 export type UpdateAppointmentStatusInput = z.infer<typeof updateAppointmentStatusSchema>;
+export type UpdateAttendanceInput = z.infer<typeof updateAttendanceSchema>;
 export type UpsertPrescriptionInput = z.infer<typeof upsertPrescriptionSchema>;
