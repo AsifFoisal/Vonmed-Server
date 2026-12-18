@@ -67,7 +67,7 @@ const rawEnvSchema = z.object({
   MONGODB_URI: z.string().trim().min(1, "is required"),
   JWT_SECRET: z.string().min(1, "is required"),
   JWT_EXPIRES_IN: z.string().trim().min(1).default("7d"),
-  FRONTEND_URL: originList.default(["http://localhost:3000"]),
+  FRONTEND_URL: originList.default("http://localhost:3000"),
   BACKEND_URL: httpUrl.default("http://localhost:5000"),
   GOOGLE_CLIENT_ID: z.string().trim().min(1, "is required"),
   GEMINI_API_KEY: z.string().trim().min(1, "is required"),
