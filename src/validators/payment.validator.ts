@@ -44,38 +44,7 @@ export const reviewSchema = z.object({
     .max(500, "Comment must be 500 characters or fewer."),
 });
 
-export const contactTicketSchema = z.object({
-  name: z
-    .string({ required_error: "Name is required." })
-    .trim()
-    .min(2, "Name must be at least 2 characters.")
-    .max(80, "Name must be 80 characters or fewer."),
-  email: z
-    .string({ required_error: "Email is required." })
-    .trim()
-    .toLowerCase()
-    .min(1, "Email is required.")
-    .max(160, "Email is too long.")
-    .email("Please provide a valid email address."),
-  phone: z
-    .string()
-    .trim()
-    .max(30, "Phone number must be 30 characters or fewer.")
-    .optional(),
-  subject: z
-    .string({ required_error: "Subject is required." })
-    .trim()
-    .min(3, "Subject must be at least 3 characters.")
-    .max(120, "Subject must be 120 characters or fewer."),
-  message: z
-    .string({ required_error: "Message is required." })
-    .trim()
-    .min(10, "Please share at least 10 characters so our team can help.")
-    .max(2000, "Message must be 2000 characters or fewer."),
-});
-
 export type InitPaymentInput = z.infer<typeof initPaymentSchema>;
 export type PaymentCallbackInput = z.infer<typeof paymentCallbackSchema>;
 export type SavedDoctorInput = z.infer<typeof savedDoctorSchema>;
 export type ReviewInput = z.infer<typeof reviewSchema>;
-export type ContactTicketInput = z.infer<typeof contactTicketSchema>;
