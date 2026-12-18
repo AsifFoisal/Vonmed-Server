@@ -157,8 +157,8 @@ All variables are read and validated once on boot by `src/config/env.ts`. Missin
 | `GEMINI_API_KEY` | **Yes** | - | Server-side Gemini API key for `POST /api/ai/chat`. Never returned to clients. |
 | `GEMINI_MODEL` | No | `gemini-2.0-flash` | Gemini model name. |
 | `IMGBB_API_KEY` | **Yes** | - | Server-side ImgBB API key for `POST /api/uploads`. |
-| `SSLCZ_STORE_ID` | **Yes** | - | SSLCommerz store ID. |
-| `SSLCZ_STORE_PASSWORD` | **Yes** | - | SSLCommerz store password (server-only; never logged or serialized). |
+| `SSLCZ_STORE_ID` | No | - | SSLCommerz store ID. Online payments remain unavailable until both SSLCommerz credentials are configured. |
+| `SSLCZ_STORE_PASSWORD` | No | - | SSLCommerz store password (server-only; never logged or serialized). |
 | `SSLCZ_IS_SANDBOX` | No | `true` | `true` uses `https://sandbox.sslcommerz.com`; `false` uses `https://securepay.sslcommerz.com`. |
 | `ADMIN_NAME` | No | `Vonmed Admin` | Display name for the seeded admin account. |
 | `ADMIN_EMAIL` | No | `admin@vonmed.com` | Login email for the seeded admin account. |

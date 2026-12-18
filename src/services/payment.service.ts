@@ -131,6 +131,13 @@ async function createPendingPayment(
  * a gateway failure marks that attempt failed and the next call starts fresh.
  */
 export async function initPayment(patientId: string, input: InitPaymentInput) {
+  if (!env.SSLCZ_CONFIGURED) {
+    throw new ApiError(
+      503,
+      "Online payments are unavailable until SSLCommerz credentials are configured."
+    );
+  }
+
   const appointment = await Appointment.findById(input.appointmentId)
     .populate({ path: "patientId", select: "name email phone location" })
     .lean();

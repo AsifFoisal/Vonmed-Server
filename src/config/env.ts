@@ -73,8 +73,8 @@ const rawEnvSchema = z.object({
   GEMINI_API_KEY: z.string().trim().min(1, "is required"),
   GEMINI_MODEL: z.string().trim().min(1).default("gemini-2.0-flash"),
   IMGBB_API_KEY: z.string().trim().min(1, "is required"),
-  SSLCZ_STORE_ID: z.string().trim().min(1, "is required"),
-  SSLCZ_STORE_PASSWORD: z.string().min(1, "is required"),
+  SSLCZ_STORE_ID: z.string().trim().default(""),
+  SSLCZ_STORE_PASSWORD: z.string().default(""),
   SSLCZ_IS_SANDBOX: z
     .enum(["true", "false"])
     .default("true")
@@ -115,6 +115,9 @@ export const env = {
   IMGBB_API_KEY: raw.IMGBB_API_KEY,
   SSLCZ_STORE_ID: raw.SSLCZ_STORE_ID,
   SSLCZ_STORE_PASSWORD: raw.SSLCZ_STORE_PASSWORD,
+  SSLCZ_CONFIGURED: Boolean(
+    raw.SSLCZ_STORE_ID && raw.SSLCZ_STORE_PASSWORD
+  ),
   SSLCZ_IS_SANDBOX: raw.SSLCZ_IS_SANDBOX,
   ADMIN_NAME: raw.ADMIN_NAME,
   ADMIN_EMAIL: raw.ADMIN_EMAIL,

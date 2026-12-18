@@ -8,6 +8,12 @@ function gatewayBaseUrl(): string {
   return env.SSLCZ_IS_SANDBOX ? SANDBOX_BASE_URL : LIVE_BASE_URL;
 }
 
+function requireCredentials(): void {
+  if (!env.SSLCZ_CONFIGURED) {
+    throw new Error("SSLCommerz credentials are not configured.");
+  }
+}
+
 export interface CreateGatewaySessionInput {
   amount: number;
   transactionId: string;
@@ -37,6 +43,8 @@ export interface CreateGatewaySessionResult {
 export async function createSslcommerzSession(
   input: CreateGatewaySessionInput
 ): Promise<CreateGatewaySessionResult> {
+  requireCredentials();
+
   const form = new URLSearchParams();
   form.set("store_id", env.SSLCZ_STORE_ID);
   form.set("store_passwd", env.SSLCZ_STORE_PASSWORD);
@@ -105,6 +113,8 @@ export async function createSslcommerzSession(
 export async function validateSslcommerzTransaction(
   valId: string
 ): Promise<Record<string, unknown>> {
+  requireCredentials();
+
   const response = await axios.get(
     `${gatewayBaseUrl()}/validator/api/validationserverAPI.php`,
     {
