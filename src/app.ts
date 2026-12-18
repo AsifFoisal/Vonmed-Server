@@ -8,6 +8,7 @@ import { notFound } from "./middlewares/notFound";
 import { globalRateLimiter } from "./middlewares/rateLimits";
 import { sanitizeRequest } from "./middlewares/sanitize";
 import adminRoutes from "./routes/admin.routes";
+import aiRoutes from "./routes/ai.routes";
 import analyticsRoutes from "./routes/analytics.routes";
 import appointmentRoutes from "./routes/appointment.routes";
 import authRoutes from "./routes/auth.routes";
@@ -80,6 +81,7 @@ export function createApp(): Express {
   app.use("/api/uploads", uploadRoutes);
   app.use("/api/analytics", analyticsRoutes);
   app.use("/api/admin", adminRoutes);
+  app.use("/api/ai", aiRoutes);
   app.use("/api", publicRoutes);
 
   app.use(notFound);
