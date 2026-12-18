@@ -267,6 +267,13 @@ export function serializeAppointmentPaymentSummary(payment: AnyRecord | null | u
   return summary;
 }
 
+export interface SerializedPaymentParty {
+  _id: string;
+  name: string;
+  email?: string;
+  image?: string;
+}
+
 export interface SerializedPayment {
   _id: string;
   transactionId: string;
@@ -283,6 +290,9 @@ export interface SerializedPayment {
     mode: SlotMode;
     doctor: { name: string };
   };
+  /** Present on admin ledger responses where the parties are populated. */
+  patient?: SerializedPaymentParty;
+  doctor?: SerializedPaymentParty;
 }
 
 /**
@@ -316,6 +326,24 @@ export function serializePayment(doc: AnyRecord): SerializedPayment {
       doctor: { name: doctorName },
     };
   }
+
+  const serializeParty = (value: unknown): SerializedPaymentParty | undefined => {
+    if (!value || typeof value !== "object" || !("name" in value)) return undefined;
+    const party = value as AnyRecord;
+    const serialized: SerializedPaymentParty = {
+      _id: str(party._id),
+      name: str(party.name),
+    };
+    if (party.email) serialized.email = str(party.email);
+    if (party.image) serialized.image = str(party.image);
+    return serialized;
+  };
+
+  const patientParty = serializeParty(doc.patientId);
+  if (patientParty) result.patient = patientParty;
+  const doctorParty = serializeParty(doc.doctorId);
+  if (doctorParty) result.doctor = doctorParty;
+
   return result;
 }
 

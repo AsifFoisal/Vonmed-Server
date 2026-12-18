@@ -1,4 +1,10 @@
-import { Appointment, Payment, Review } from "../models";
+import {
+  ACTIVE_APPOINTMENT_STATUS_LIST,
+  Appointment,
+  Payment,
+  Review,
+  User,
+} from "../models";
 import { toObjectId } from "../utils/ids";
 import { serializePayment } from "./serializers";
 
@@ -196,5 +202,242 @@ export async function getOperatorAnalytics(
     recentPayments: recentPayments.map((payment) =>
       serializePayment(payment as unknown as LeanRecord)
     ),
+  };
+}
+
+/* -------------------------------------------------------------------------- */
+/* Admin platform analytics                                                   */
+/* -------------------------------------------------------------------------- */
+
+export interface AdminAnalyticsSummary {
+  totalRevenue: number;
+  totalUsers: number;
+  totalPatients: number;
+  totalDoctors: number;
+  pendingVerifications: number;
+  activeAppointments: number;
+}
+
+export interface AdminRevenuePoint {
+  month: string;
+  revenue: number;
+}
+
+export interface AdminTopDepartment {
+  name: string;
+  appointments: number;
+  revenue: number;
+}
+
+export interface AdminRoleBreakdownPoint {
+  role: string;
+  count: number;
+}
+
+export interface AdminAnalyticsResult {
+  summary: AdminAnalyticsSummary;
+  revenueByMonth: AdminRevenuePoint[];
+  topDepartments: AdminTopDepartment[];
+  roleBreakdown: AdminRoleBreakdownPoint[];
+}
+
+interface RevenueRow {
+  totalRevenue?: number;
+}
+
+interface UserStatsRow {
+  totalUsers?: number;
+  totalPatients?: number;
+  totalDoctors?: number;
+  pendingVerifications?: number;
+}
+
+interface ActiveAppointmentsRow {
+  activeAppointments?: number;
+}
+
+interface RevenueMonthRow {
+  month?: string;
+  revenue?: number;
+}
+
+interface DepartmentRow {
+  name?: string;
+  appointments?: number;
+  revenue?: number;
+}
+
+interface RoleRow {
+  role?: string;
+  count?: number;
+}
+
+/**
+ * Platform-wide admin analytics.
+ *
+ * Aggregation pipelines (`$match`, `$group`, `$project`, `$lookup`) compute:
+ * - summary KPIs across payments, users and appointments
+ * - revenue by month from paid payments
+ * - top departments by joining appointments → doctor → department
+ * - role breakdown across user accounts
+ */
+export async function getAdminAnalytics(): Promise<AdminAnalyticsResult> {
+  const [
+    revenueRows,
+    userRows,
+    activeRows,
+    revenueMonthRows,
+    departmentRows,
+    roleRows,
+  ] = await Promise.all([
+    Payment.aggregate<RevenueRow>([
+      { $match: { status: "paid" } },
+      {
+        $group: {
+          _id: null,
+          totalRevenue: { $sum: "$amount" },
+        },
+      },
+      { $project: { _id: 0, totalRevenue: 1 } },
+    ]),
+    User.aggregate<UserStatsRow>([
+      {
+        $group: {
+          _id: null,
+          totalUsers: { $sum: 1 },
+          totalPatients: {
+            $sum: { $cond: [{ $eq: ["$role", "user"] }, 1, 0] },
+          },
+          totalDoctors: {
+            $sum: { $cond: [{ $eq: ["$role", "operator"] }, 1, 0] },
+          },
+          pendingVerifications: {
+            $sum: {
+              $cond: [
+                {
+                  $and: [
+                    { $eq: ["$role", "operator"] },
+                    { $eq: ["$doctorProfile.verificationStatus", "pending"] },
+                  ],
+                },
+                1,
+                0,
+              ],
+            },
+          },
+        },
+      },
+      {
+        $project: {
+          _id: 0,
+          totalUsers: 1,
+          totalPatients: 1,
+          totalDoctors: 1,
+          pendingVerifications: 1,
+        },
+      },
+    ]),
+    Appointment.aggregate<ActiveAppointmentsRow>([
+      { $match: { status: { $in: [...ACTIVE_APPOINTMENT_STATUS_LIST] } } },
+      { $group: { _id: null, activeAppointments: { $sum: 1 } } },
+      { $project: { _id: 0, activeAppointments: 1 } },
+    ]),
+    Payment.aggregate<RevenueMonthRow>([
+      { $match: { status: "paid" } },
+      {
+        $project: {
+          month: {
+            $dateToString: {
+              format: "%Y-%m",
+              date: { $ifNull: ["$paidAt", "$createdAt"] },
+            },
+          },
+          amount: 1,
+        },
+      },
+      {
+        $group: {
+          _id: "$month",
+          revenue: { $sum: "$amount" },
+        },
+      },
+      { $sort: { _id: 1 } },
+      { $project: { _id: 0, month: "$_id", revenue: 1 } },
+    ]),
+    Appointment.aggregate<DepartmentRow>([
+      {
+        $lookup: {
+          from: "users",
+          localField: "doctorId",
+          foreignField: "_id",
+          as: "doctor",
+        },
+      },
+      { $unwind: "$doctor" },
+      {
+        $lookup: {
+          from: "departments",
+          localField: "doctor.doctorProfile.department",
+          foreignField: "_id",
+          as: "department",
+        },
+      },
+      { $unwind: "$department" },
+      {
+        $group: {
+          _id: "$department._id",
+          name: { $first: "$department.name" },
+          appointments: { $sum: 1 },
+          revenue: {
+            $sum: {
+              $cond: [{ $eq: ["$paymentStatus", "paid"] }, "$fee", 0],
+            },
+          },
+        },
+      },
+      { $sort: { appointments: -1, revenue: -1, name: 1 } },
+      { $limit: 6 },
+      { $project: { _id: 0, name: 1, appointments: 1, revenue: 1 } },
+    ]),
+    User.aggregate<RoleRow>([
+      {
+        $group: {
+          _id: "$role",
+          count: { $sum: 1 },
+        },
+      },
+      { $project: { _id: 0, role: "$_id", count: 1 } },
+      { $sort: { count: -1, role: 1 } },
+    ]),
+  ]);
+
+  const revenueRow = revenueRows[0] ?? {};
+  const userRow = userRows[0] ?? {};
+  const activeRow = activeRows[0] ?? {};
+
+  return {
+    summary: {
+      totalRevenue: Math.round(safeNumber(revenueRow.totalRevenue)),
+      totalUsers: Math.round(safeNumber(userRow.totalUsers)),
+      totalPatients: Math.round(safeNumber(userRow.totalPatients)),
+      totalDoctors: Math.round(safeNumber(userRow.totalDoctors)),
+      pendingVerifications: Math.round(
+        safeNumber(userRow.pendingVerifications)
+      ),
+      activeAppointments: Math.round(safeNumber(activeRow.activeAppointments)),
+    },
+    revenueByMonth: revenueMonthRows.map((row) => ({
+      month: String(row.month ?? ""),
+      revenue: Math.round(safeNumber(row.revenue)),
+    })),
+    topDepartments: departmentRows.map((row) => ({
+      name: String(row.name ?? ""),
+      appointments: Math.round(safeNumber(row.appointments)),
+      revenue: Math.round(safeNumber(row.revenue)),
+    })),
+    roleBreakdown: roleRows.map((row) => ({
+      role: String(row.role ?? ""),
+      count: Math.round(safeNumber(row.count)),
+    })),
   };
 }

@@ -172,3 +172,16 @@ export const updateDepartmentSchema = z
   .refine((value) => Object.keys(value).length > 0, {
     message: "Provide at least one field to update.",
   });
+
+export type AdminDoctorsQuery = z.infer<typeof adminDoctorsQuerySchema>;
+export type AdminVerifyDoctorInput = z.infer<typeof adminVerifyDoctorSchema>;
+export type AdminBadgeInput = z.infer<typeof adminBadgeSchema>;
+export type AdminUsersQuery = z.infer<typeof adminUsersQuerySchema>;
+export type AdminSuspendInput = z.infer<typeof adminSuspendUserSchema>;
+export type AdminRoleInput = z.infer<typeof adminRoleSchema>;
+export type AdminTransactionsQuery = z.infer<typeof adminTransactionsQuerySchema>;
+export type AdminAppointmentsQuery = z.infer<typeof adminAppointmentsQuerySchema>;
+export type AdminContactTicketsQuery = z.infer<typeof adminContactTicketsQuerySchema>;
+export type AdminContactTicketUpdateInput = z.infer<typeof adminContactTicketUpdateSchema>;
+export type CreateDepartmentInput = z.infer<typeof createDepartmentSchema>;
+export type UpdateDepartmentInput = z.infer<typeof updateDepartmentSchema>;
