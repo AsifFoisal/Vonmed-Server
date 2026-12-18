@@ -1,0 +1,481 @@
+# Vonmed REST API
+
+Backend service for **Vonmed**, a Bangladesh-focused telehealth and specialist booking platform. It powers the companion Next.js client with BMDC-verified doctor discovery, slot-based appointment booking, SSLCommerz payments, AI triage chat, PDF invoices/prescriptions, operator practice tools and an admin console API.
+
+The server is a standalone Express + TypeScript + MongoDB repository. It contains **API code only** (no frontend pages), returns the fixed Vonmed API v1.0 envelope, keeps all secrets and business rules server-side and gets its demo content exclusively from `npm run seed`.
+
+---
+
+## Live deployment
+
+| Item | Status |
+| --- | --- |
+| Live API base URL | **Pending** - not deployed yet |
+| Repository remote | None configured locally |
+| Local base URL | `http://localhost:5000/api` |
+| Health check | `GET /api/health` |
+
+This workspace has no Git remote, Render account/token or production credentials, so a public URL could not be created here. Follow [Deploying to Render](#deploying-to-render); once the first deploy completes, replace the **Pending** row above with the public base URL (ending in `/api`).
+
+---
+
+## Tech stack
+
+| Layer | Choice |
+| --- | --- |
+| Runtime | Node.js **20+** |
+| Web framework | Express **4.x** |
+| Language | TypeScript (strict) |
+| Database | MongoDB + Mongoose **8** |
+| Validation | Zod + custom `validate(schema)` middleware |
+| Auth | JWT (HS256, 7-day default) + `bcryptjs` (12 rounds) + `google-auth-library` |
+| Security | `helmet`, `cors` allowlist, `express-rate-limit`, local NoSQL-injection sanitizer |
+| Payments | SSLCommerz hosted checkout (sandbox by default) via `axios` |
+| AI | Google Gemini via `@google/genai` (JSON output, 30 s timeout) |
+| Uploads | `multer` 2.x memory storage + server-side ImgBB upload |
+| PDFs | `pdfkit` (invoices and prescriptions, generated in memory) |
+| Logging | `morgan` (disabled in tests) |
+| Dev/test runner | `tsx`, `node:test` |
+
+---
+
+## Project structure
+
+```text
+server/
+|-- package.json
+|-- tsconfig.json
+|-- tsconfig.scripts.json
+|-- .env.example              # Template only - never commit .env
+|-- public/
+|   `-- licenses/             # Bundled sample licence PDFs for seeded pending doctors
+|-- scripts/
+|   `-- seed.ts               # Idempotent demo seed
+|-- src/
+|   |-- app.ts                # Express app, middleware pipeline, route mounts
+|   |-- server.ts             # HTTP bootstrap on 0.0.0.0:$PORT with graceful shutdown
+|   |-- config/               # env.ts (boot-time validation), db.ts (connect + transactions)
+|   |-- models/               # User, Department, Slot, Appointment, Payment, Review,
+|   |                         # ContactTicket, SavedDoctor, Testimonial, PlatformStats
+|   |-- validators/           # Zod request schemas (strip unknown keys)
+|   |-- middlewares/          # auth, requireRole, validate, errorHandler, notFound,
+|   |                         # rateLimits, sanitize
+|   |-- controllers/          # Thin HTTP handlers
+|   |-- services/             # Business logic, serializers, SSLCommerz, Gemini, PDF, ImgBB
+|   |-- routes/               # Express routers (wiring only)
+|   |-- types/                # Domain constants, messages, auth/request types
+|   `-- utils/                # ApiError, asyncHandler, sendResponse, dates, ids, pagination
+`-- tests/
+    |-- unit/                 # Validators, helpers, serializers, AI emergency/parser
+    `-- integration/          # HTTP contract tests against the Express app
+```
+
+Controllers stay thin; validation lives in `validators/`, rules in `services/`, persistence in `models/`.
+
+---
+
+## Getting started
+
+### Prerequisites
+
+- Node.js **20+** and npm
+- MongoDB 7+/8 (local `mongod` or a MongoDB Atlas connection string)
+- Credentials for Google OAuth Web Client, Google Gemini, ImgBB and SSLCommerz sandbox (see [Environment variables](#environment-variables))
+
+### 1. Install dependencies
+
+```bash
+cd server
+npm install
+```
+
+### 2. Configure environment
+
+```bash
+cp .env.example .env
+```
+
+Fill every required value in `.env`. Environment variables are validated at boot; missing or malformed values stop the process with variable **names only** (values are never logged). `.env` is gitignored.
+
+### 3. Seed the demo data
+
+```bash
+npm run seed
+```
+
+See [Seeding the database](#seeding-the-database) for what is created and how idempotency works.
+
+### 4. Run in development
+
+```bash
+npm run dev
+```
+
+The API listens on `http://0.0.0.0:$PORT` (default `http://localhost:5000`). Verify with:
+
+```bash
+curl http://localhost:5000/api/health
+# {"success":true,"data":{"status":"ok","uptime":...}}
+```
+
+### 5. Production build
+
+```bash
+npm run build
+npm start
+```
+
+`npm run build` compiles `src/` to `dist/`; `npm start` runs `node dist/server.js`. The bundled licence PDFs are served from `public/licenses` relative to the repo root, so keep `public/` alongside `dist/` when deploying.
+
+### Scripts
+
+| Command | Description |
+| --- | --- |
+| `npm run dev` | Start the API with `tsx watch src/server.ts`. |
+| `npm run build` | Compile TypeScript to `dist/`. |
+| `npm start` | Serve the compiled build (`dist/server.js`). |
+| `npm run seed` | Reset demo transactional data and seed departments, accounts, slots, appointments, payments, reviews, testimonials and stats. |
+| `npm run typecheck` | Strict `tsc --noEmit` for app and scripts/tests. |
+| `npm test` | Run unit and HTTP integration tests with `tsx --test` (rate limits disabled under `NODE_ENV=test`). |
+
+---
+
+## Environment variables
+
+All variables are read and validated once on boot by `src/config/env.ts`. Missing required values fail fast; error messages include variable names and reasons only.
+
+| Variable | Required | Default | Purpose |
+| --- | --- | --- | --- |
+| `NODE_ENV` | No | `development` | `development`, `test` or `production`. Production toggles combined logs and the seed `--force` guard. |
+| `PORT` | No | `5000` | HTTP port. Render injects this automatically. |
+| `MONGODB_URI` | **Yes** | - | MongoDB connection string. Transactions are used when the deployment supports them (replica set/Atlas); code falls back on standalone instances. |
+| `JWT_SECRET` | **Yes** | - | HS256 signing secret. Use a long random value and configure the **exact same** secret in the Next.js client middleware. |
+| `JWT_EXPIRES_IN` | No | `7d` | JWT lifetime (7-day expiry contract). |
+| `FRONTEND_URL` | No | `http://localhost:3000` | Comma-separated list of allowed CORS/redirect origins (no paths, no trailing slash). The first origin is used for payment/result redirects. |
+| `BACKEND_URL` | No | `http://localhost:5000` | Public base URL of this API (no `/api`). Used to build SSLCommerz callback URLs and seeded licence document URLs (`${BACKEND_URL}/licenses/...`). |
+| `GOOGLE_CLIENT_ID` | **Yes** | - | Google OAuth Web Client ID; verified as the ID-token audience. |
+| `GEMINI_API_KEY` | **Yes** | - | Server-side Gemini API key for `POST /api/ai/chat`. Never returned to clients. |
+| `GEMINI_MODEL` | No | `gemini-2.0-flash` | Gemini model name. |
+| `IMGBB_API_KEY` | **Yes** | - | Server-side ImgBB API key for `POST /api/uploads`. |
+| `SSLCZ_STORE_ID` | **Yes** | - | SSLCommerz store ID. |
+| `SSLCZ_STORE_PASSWORD` | **Yes** | - | SSLCommerz store password (server-only; never logged or serialized). |
+| `SSLCZ_IS_SANDBOX` | No | `true` | `true` uses `https://sandbox.sslcommerz.com`; `false` uses `https://securepay.sslcommerz.com`. |
+| `ADMIN_NAME` | No | `Vonmed Admin` | Display name for the seeded admin account. |
+| `ADMIN_EMAIL` | No | `admin@vonmed.com` | Login email for the seeded admin account. |
+| `ADMIN_PASSWORD` | No | `Admin@1234` | Password for the seeded admin account (seed only). |
+
+`.env.example` contains safe placeholders only. Never commit `.env` or put real credentials in `.env.example`.
+
+---
+
+## Seeding the database
+
+```bash
+npm run seed
+# or, when NODE_ENV=production (mandatory because transactional demo data is reset):
+npm run seed -- --force
+```
+
+Without `--force`, the seed refuses to run when `NODE_ENV=production` and exits with code 1. Outside production no flag is needed.
+
+### What the seed creates
+
+- **6 active departments** with descriptions and Lucide icon names:
+  - Cardiology (`HeartPulse`), Neurology (`Brain`), Pediatrics (`Baby`), Dermatology (`Sparkles`), Orthopedics (`Bone`), General Medicine (`Stethoscope`)
+- **Accounts**
+  - Admin from `ADMIN_NAME` / `ADMIN_EMAIL` / `ADMIN_PASSWORD`
+  - **12 approved doctors** (2 per department) across Dhaka, Chattogram, Sylhet, Khulna and Rajshahi, with BMDC licence numbers, clinics, fees ৳800-৳3000, 6-22 years experience, bios, treated conditions and a mix of verified badges. The first is the demo operator **Dr. Farhana Rahman** (Cardiology, Square Hospital, Dhaka, 14 years, fee ৳1500, verified badge).
+  - **3 pending doctor applications** with `licenseNumber` and `licenseDocumentUrl` pointing to the bundled demo PDFs at `public/licenses/sample-license-{1,2,3}.pdf`, served at `${BACKEND_URL}/licenses/...`.
+  - **5 patients**: the demo patient **Tanvir Ahmed** plus 4 supporting patients for realistic history and reviews.
+- **Slots** for every approved doctor across the next 14 days (today through today + 13), skipping Friday and Saturday (Bangladesh weekend), with non-overlapping 30-minute times and mixed `in-person` / `online` modes.
+- **Completed consultation history** for every approved doctor (past 5-30 days) with paid payments, `attendance: "present"`, realistic prescriptions on selected visits and 4-5 star reviews. Doctor `ratingAvg` / `ratingCount` are recomputed from these reviews.
+- **Demo patient appointments covering every status**
+  - `completed` past visits (incl. Dr. Farhana Rahman, Dr. Shahriar Kabir, Dr. Tanzila Akter, Dr. Kamrul Islam)
+  - `confirmed` + `paid` upcoming visit with Dr. Farhana Rahman (+2 days, in-person)
+  - `pending` + `unpaid` upcoming visit with Dr. Nusrat Jahan Chowdhury (+3 days, online)
+  - `in-progress` + `paid` consultation today with Dr. Kamrul Islam (attendance present)
+  - `cancelled` future visit with Dr. Tanzila Akter (`cancelledByRole: "user"`, slot released back to `open`)
+- **Payments** with realistic `VM-YYYYMMDD-XXXX` booking references, unique transaction IDs and clean gateway snapshots for paid/pending/cancelled states.
+- **6 featured testimonials** and the **PlatformStats** singleton (`baseConsultations: 12480`, `baseSatisfaction: 98.4`).
+
+### Idempotency and resets
+
+- Departments, users and platform stats are upserted by stable keys (slug / email / `key: "platform"`), so re-running keeps account IDs stable.
+- Transactions are deterministic demo fixtures regenerated on each run: `Review`, `Payment`, `Appointment` and `Slot` are cleared, and testimonials are replaced. User-created contact tickets and saved doctors are left untouched.
+- Seeded users' passwords are hashed with bcrypt (12 rounds) even on upsert so credentials always work after a re-seed.
+- The script prints a summary and the demo credentials when it finishes.
+
+> The seed expects the PDFs in `public/licenses/` to exist (they are committed) and `BACKEND_URL` to be the URL clients can reach, so admin licence previews open correctly.
+
+---
+
+## Test accounts
+
+All demo accounts are created by `npm run seed`.
+
+| Role | Email | Password | Notes |
+| --- | --- | --- | --- |
+| Admin | `admin@vonmed.com` | `Admin@1234` | Values come from `ADMIN_*` env variables. |
+| Doctor / Operator | `operator@vonmed.com` | `Doctor@1234` | Dr. Farhana Rahman, Cardiology, approved, verified badge. |
+| Patient | `patient@vonmed.com` | `Patient@1234` | Tanvir Ahmed, Dhaka; owns appointments in every status. |
+
+Additional seeded accounts (same passwords as their role):
+
+- Other approved doctors: `imran.khan@vonmed.com`, `nusrat.chowdhury@vonmed.com`, `shahriar.kabir@vonmed.com`, `sabrina.ahmed@vonmed.com`, `mahmudul.hasan@vonmed.com`, `tanzila.akter@vonmed.com`, `rezaul.karim@vonmed.com`, `arif.sarker@vonmed.com`, `mitu.chowdhury@vonmed.com`, `kamrul.islam@vonmed.com`, `sadia.sultana@vonmed.com` - password `Doctor@1234`.
+- Pending doctor applicants: `rafiqul.islam@vonmed.com`, `farzana.yasmin@vonmed.com`, `tanjir.hossain@vonmed.com` - password `Doctor@1234`.
+- Supporting patients: `ayesha.siddika@vonmed.com`, `rafiul.hasan@vonmed.com`, `sumaiya.akter@vonmed.com`, `mehedi.hasan@vonmed.com` - password `Patient@1234`.
+
+---
+
+## API reference
+
+### Conventions
+
+- **Base URL:** `http://localhost:5000/api` locally; on Render `https://<service>.onrender.com/api`.
+- **Success envelope:** `{ "success": true, "data": ... }` (optional `"message"`). The client unwraps `.data`.
+- **Error envelope:** `{ "success": false, "message": "...", "errors"?: [{ "path": "...", "message": "..." }] }`.
+- **Auth:** `Authorization: Bearer <jwt>` (HS256, 7-day expiry). Tokens are never stored in cookies by this API.
+- **Roles:** `user` (patient), `operator` (doctor) and `admin`. `requireRole` returns `403` with `"You do not have permission to access this resource."`; suspended accounts get `403` with `"Your account has been suspended. Please contact support."`.
+- **Common status codes:** `400` validation error, `401` missing/invalid token or credentials, `403` role/suspension/ownership denial, `404` missing resource, `409` duplicate/conflict/illegal state transition, `429` rate limited, `502`/`503` upstream gateway/AI/service failure.
+- **Rate limits (per IP, 15 min):** global `300` on `/api` (health check is exempt), auth `20`, AI chat `30`. Disabled only when `NODE_ENV=test`.
+- **Body limit:** 1 MB JSON/urlencoded; multipart uploads accept a single `image` up to 5 MB.
+- **Input safety:** Zod schemas strip unknown keys; a recursive sanitizer removes `$`-prefixed and dotted keys from request payloads before handlers run.
+
+### Public endpoints
+
+| Method | Path | Access | Description |
+| --- | --- | --- | --- |
+| `GET` | `/api/health` | Public | Liveness check: `{ status: "ok", uptime }`. Exempt from rate limiting. |
+| `GET` | `/api/departments` | Public (optional admin token) | Active departments sorted for the directory. An admin Bearer token also receives inactive departments. |
+| `GET` | `/api/doctors` | Public | **Challenge 4** - approved, unsuspended doctor search with compound filtering, whitelisted sorting and pagination. |
+| `GET` | `/api/doctors/featured` | Public | Approved doctors carrying the verified badge, sorted by rating (`limit` 1-12, default 6). |
+| `GET` | `/api/doctors/:id` | Public | Approved doctor profile (card fields, bio, verification status) plus the latest 5 patient reviews. |
+| `GET` | `/api/doctors/:id/slots` | Public | Open, not-yet-started slots for an approved doctor; optional `date=YYYY-MM-DD`. Without `date`, covers today through today + 13. |
+| `GET` | `/api/stats/public` | Public | Landing stats: live doctor/patient/completed/city/department counts merged with platform baselines. |
+| `GET` | `/api/testimonials` | Public | Featured testimonials (`limit` 1-12, default 8). |
+| `POST` | `/api/contact` | Public | Validated support ticket (`name`, `email`, `phone?`, `subject`, `message`) stored as `new`. |
+| `POST` | `/api/ai/chat` | Public (30/15 min) | Vonmed AI triage chat (see [AI chat](#ai-chat)). |
+| `GET` | `/licenses/:file` | Public static | Bundled sample licence PDFs for seeded pending doctors. Outside `/api`. |
+
+**Challenge 4 - doctor search (`GET /api/doctors`)** - only `role: "operator"` accounts that are not suspended and have `verificationStatus: "approved"` are exposed. Query parameters:
+
+| Parameter | Values | Notes |
+| --- | --- | --- |
+| `search` | string (max 100) | Case-insensitive escaped regex over doctor name, clinic name, conditions treated and department names. |
+| `department` | slug, e.g. `cardiology` | Lowercased and matched against the department slug; an unknown slug returns an empty list. |
+| `location` | string (max 100) | Case-insensitive regex matching the doctor's `location` or clinic name. |
+| `minFee` / `maxFee` | number >= 0 | Inclusive fee bounds. |
+| `verified` | `true` / `false` | `true` restricts results to the admin-granted verified badge. |
+| `sort` | `rating` (default) / `fee_asc` / `fee_desc` / `experience` | Whitelisted sort keys only; invalid values return 400. |
+| `page` / `limit` | int >= 1 / 1-24 (default 9) | Returns `{ doctors, meta: { page, limit, total, totalPages } }`. |
+
+### Auth & user endpoints
+
+| Method | Path | Access | Description |
+| --- | --- | --- | --- |
+| `POST` | `/api/auth/register` | Public (20/15 min) | Register as `user` or `operator` (never `admin`); returns `{ token, user }`. |
+| `POST` | `/api/auth/login` | Public (20/15 min) | Email/password login; `401` `"Invalid email or password"`. |
+| `POST` | `/api/auth/google` | Public (20/15 min) | Verify Google ID token (`credential`, optional register `role`); returns `{ token, user }`. |
+| `GET` | `/api/auth/me` | Authenticated | Current user, with populated doctor department for operators. |
+| `PATCH` | `/api/users/me` | Authenticated | Update name, phone, bio, location, avatar URL and (for operators) doctor profile fields. |
+| `PATCH` | `/api/users/me/password` | Authenticated | Verify `currentPassword`, set `newPassword`. |
+| `POST` | `/api/uploads` | Authenticated | Multipart `image` (JPG/PNG/WebP <= 5 MB, magic-byte checked) uploaded to ImgBB; returns `{ url, thumb? }` (`201`). |
+
+### Patient endpoints
+
+| Method | Path | Access | Description |
+| --- | --- | --- | --- |
+| `POST` | `/api/appointments` | `user` | **Challenge 2** - book an open, future slot (`slotId`, optional `symptoms`); doctor, fee, date and mode are derived from the slot, never the client. |
+| `GET` | `/api/appointments/mine` | `user` | Own appointments; filter by `status` (`pending`, `confirmed`, `in-progress`, `completed`, `cancelled`, `upcoming`), `date`, paginated. |
+| `GET` | `/api/appointments/:id` | Owner / doctor / admin | Appointment detail with doctor, patient, payment and prescription. Operators and admins also get up to 5 earlier appointments for the same patient in `patientHistory`. |
+| `PATCH` | `/api/appointments/:id/cancel` | `user` (owner) | Cancel an own **pending** appointment (`reason` optional, max 300 chars); non-pending -> `409`. A future slot is released back to `open` and pending payment attempts are voided. |
+| `POST` | `/api/reviews` | `user` (owner) | Review a completed consultation once (`appointmentId`, whole `rating` 1-5, `comment`); recomputes doctor rating. Duplicate -> `409` `"You have already reviewed this consultation."` |
+| `GET` | `/api/saved-doctors` | Authenticated | Saved doctors for the current account. |
+| `POST` | `/api/saved-doctors` | Authenticated | Save a doctor (`doctorId`). |
+| `DELETE` | `/api/saved-doctors/:doctorId` | Authenticated | Remove a saved doctor. |
+| `GET` | `/api/payments/mine` | `user` | Own payment attempts/history. |
+| `POST` | `/api/payments/init` | `user` (owner) | **Challenge 3** - create/refresh the pending payment for an unpaid appointment and return `{ gatewayUrl }`. |
+| `POST` | `/api/payments/success` \| `/fail` \| `/cancel` \| `/ipn` | SSLCommerz callbacks | Server-validated gateway callbacks (form-encoded, require `tran_id`). `success`/`ipn` validate through SSLCommerz before marking paid. |
+| `GET` | `/api/appointments/:id/invoice` | Owner / doctor / admin | Download PDF invoice (unpaid attempts carry a watermark). |
+| `GET` | `/api/appointments/:id/prescription.pdf` | Owner / doctor / admin | Download prescription PDF once issued; signed `"Digitally issued via Vonmed"`. |
+
+**Challenge 2 - booking without double-booking** - `POST /api/appointments` atomically claims the slot (`open -> booked`) using a conditional update inside a transaction when MongoDB supports it (with a safe standalone fallback). Concurrent attempts on the same slot lose the race and receive `409` `"This time slot has already been booked. Please choose another slot."`. Booking creates a `pending`/`unpaid` appointment plus a `pending` payment record; the required fee and doctor identity come from the slot/doctor documents. Operator schedule writes reject overlaps with `409` `"You already have a consultation slot overlapping this time."`.
+
+### Operator (doctor) endpoints
+
+| Method | Path | Access | Description |
+| --- | --- | --- | --- |
+| `POST` | `/api/slots` | `operator` | Create a slot (`date`, `startTime`, `endTime`, `fee`, `mode`); doctor identity is taken from the token. |
+| `GET` | `/api/slots/mine` | `operator` | Own slots with optional `from` / `to` date range. |
+| `PATCH` | `/api/slots/:id` | `operator` (owner) | Edit an **open** slot (non-open -> `409`); merged timing, overlap and ownership checks apply. |
+| `DELETE` | `/api/slots/:id` | `operator` (owner) | Delete an own slot unless an active appointment (`pending`, `confirmed` or `in-progress`) still references it (`409`). |
+| `GET` | `/api/appointments/operator` | `operator` | Own patient queue with optional `date`, `status`, pagination. |
+| `PATCH` | `/api/appointments/:id/status` | `operator` (owner); `admin` cancel override | Strict state machine: `confirmed -> in-progress`, `confirmed -> cancelled`, `in-progress -> completed`. Body `{ status, cancelReason?, reason? }` (`reason` accepted as an alias). Admin may only cancel an active (`pending`, `confirmed` or `in-progress`) appointment, recorded as `cancelledByRole: "admin"`. Illegal transitions return `409`; cancellations release future slots and void pending payments. |
+| `PATCH` | `/api/appointments/:id/attendance` | `operator` (owner) | Mark `present` or `absent`; allowed only for `confirmed`, `in-progress` or `completed` appointments (`409` otherwise). |
+| `POST` | `/api/appointments/:id/prescription` | `operator` (owner) | Create/replace the prescription (`medications[1-10]` with name/dosage/frequency/duration, optional `advice`/`notes`) for an in-progress or completed consultation. |
+| `GET` | `/api/analytics/operator` | `operator` | **Challenge 1** - self-scoped practice analytics. |
+
+**Challenge 1 - operator practice analytics (`GET /api/analytics/operator`)** - MongoDB aggregation pipelines scoped to the authenticated doctor (never a client-supplied doctor ID) return:
+
+```jsonc
+{
+  "summary": {
+    "totalAppointments": 0,
+    "completedAppointments": 0,
+    "cancelledAppointments": 0,
+    "totalRevenue": 0,       // completed + paid appointment fees only
+    "avgRating": 0,          // live average from Review
+    "ratingCount": 0
+  },
+  "monthly": [{ "month": "2026-01", "appointments": 0, "revenue": 0 }],
+  "recentPayments": [] // latest 5 paid payments for this doctor
+}
+```
+
+Monthly rows cover completed appointments grouped by `YYYY-MM` (`$dateFromString`); ratings come from the `Review` collection; the latest 5 paid payments are populated for display.
+
+### Admin endpoints
+
+Every route below requires `Authorization: Bearer <admin jwt>`.
+
+| Method | Path | Access | Description |
+| --- | --- | --- | --- |
+| `GET` | `/api/analytics/admin` | `admin` | Platform analytics: `summary`, `revenueByMonth`, top 6 `topDepartments`, `roleBreakdown`. |
+| `GET` | `/api/admin/doctors` | `admin` | Doctor applications/profiles by `status` (`pending` default, `approved`, `rejected`), `search`, pagination. |
+| `PATCH` | `/api/admin/doctors/:id/verify` | `admin` | Approve or reject an operator's verification (`status`, optional `feedback`). Rejection requires `feedback` and clears the verified badge; approval clears previous feedback. Non-operator IDs -> `404`. |
+| `PATCH` | `/api/admin/doctors/:id/badge` | `admin` | Toggle the verified badge (`verifiedBadge`) for approved doctors only; other statuses -> `409`. |
+| `GET` | `/api/admin/users` | `admin` | List users with `role`, `search`, pagination. |
+| `PATCH` | `/api/admin/users/:id/suspend` | `admin` | Suspend/restore (`isSuspended`). Cannot target self or another admin (`403`). |
+| `PATCH` | `/api/admin/users/:id/role` | `admin` | Change role (`user`, `operator`, `admin`). Cannot change own role (`403`); demoting the last remaining admin -> `409`. Promoting to `operator` sets `doctorProfile.verificationStatus: "pending"` (creating a default profile if missing); demotion keeps profile data. |
+| `GET` | `/api/admin/transactions` | `admin` | Payment ledger with `status`, `from`, `to`, `search`, pagination plus `summary: { totalAmount, paidAmount }` computed on the same filter. Never exposes gateway credentials. |
+| `GET` | `/api/admin/appointments` | `admin` | Read-only platform appointment ledger with `status`, `date`, pagination (newest first). |
+| `GET` | `/api/admin/contact-tickets` | `admin` | Contact tickets, optional `status` (`new` / `resolved`). |
+| `PATCH` | `/api/admin/contact-tickets/:id` | `admin` | Set ticket status `new` or `resolved`. |
+| `POST` | `/api/departments` | `admin` | Create a department (`name`, optional `slug` auto-generated from name, `icon`, `description`, `isActive`). |
+| `PATCH` | `/api/departments/:id` | `admin` | Partially update a department (at least one field). |
+| `DELETE` | `/api/departments/:id` | `admin` | Soft-delete by setting `isActive: false`; approved doctors are retained. |
+
+### AI chat
+
+`POST /api/ai/chat` is public (30 requests / 15 min / IP) and validates:
+
+```jsonc
+{
+  "messages": [
+    { "role": "user", "content": "I have had a dry cough for five days" }
+  ]
+}
+```
+
+- 1-12 messages, each `role` is `user` or `assistant`, each `content` 1-2000 characters, and the **last** message must be from the `user`.
+- Active departments (name, slug, short description) are injected into a server-side system prompt; the client cannot override instructions.
+- Gemini is called with JSON output mode, temperature `0.4` and a hard 30-second timeout. The expected strict JSON shape is `{ "reply": string, "departmentSlugs": string[], "urgency": "low" | "medium" | "high" }`, parsed defensively (fences/prose stripped, reply capped at 180 words).
+- A deterministic **emergency pre-check** (chest pain/cardiac, stroke/seizure, breathing difficulty/severe bleeding/unconscious/overdose/suicidal/anaphylaxis) bypasses the model entirely and returns the 999 escalation reply with `urgency: "high"`.
+- Department slugs resolve to active departments (falling back to General Medicine); up to 4 approved, verified-badge doctors matching those departments are returned sorted by rating.
+- Model errors/timeouts/invalid output return a safe fallback reply (`200`, `urgency: "low"`, General Medicine). `503` is reserved for total service failure.
+
+Response data:
+
+```jsonc
+{
+  "reply": "...",
+  "departments": [{ "name": "General Medicine", "slug": "general-medicine" }],
+  "doctors": [], // up to 4 approved, verified-badge doctors for the suggested departments
+  "urgency": "low",
+  "disclaimer": "Vonmed AI provides general guidance only. It is not a diagnosis or a substitute for professional medical advice. In an emergency, call 999."
+}
+```
+
+**Challenge 3 - SSLCommerz payments** - `POST /api/payments/init` (patient owner only) rejects non-payable appointments (`409`), creates a unique transaction/booking reference, calls SSLCommerz's hosted checkout API with the server-side fee/currency, and returns `{ gatewayUrl }`. Browser and IPN callbacks are never trusted on face value: `success`/`ipn` look up the transaction by `tran_id`, call SSLCommerz's validation API and require `VALID`/`VALIDATED`, matching `tran_id`, amount (tolerance < 0.01) and `BDT` currency before atomically marking the payment paid and appointing `confirmed`. Invalid callbacks redirect to the failure page or return a plain-text rejection on IPN. Only a whitelisted subset of gateway fields is stored; store credentials and raw gateway responses are never returned by any API.
+
+---
+
+## SSLCommerz sandbox note
+
+- `SSLCZ_IS_SANDBOX=true` (default) targets `https://sandbox.sslcommerz.com`; set it to `false` only when switching to live store credentials.
+- Create a sandbox store at the SSLCommerz sandbox merchant panel and put its Store ID / Password in `SSLCZ_STORE_ID` and `SSLCZ_STORE_PASSWORD`.
+- `BACKEND_URL` must be a publicly reachable HTTPS URL on Render so SSLCommerz can reach `POST /api/payments/success`, `/fail`, `/cancel` and `/ipn`. `FRONTEND_URL` drives where the browser is redirected afterwards (`/payments/success`, `/payments/fail`, `/payments/cancel`).
+- Use SSLCommerz's sandbox test cards from their documentation; no real money moves in sandbox mode.
+- Failed/cancelled browser attempts mark only the pending payment attempt; the held slot stays reserved for the appointment until explicitly cancelled by the patient or operator.
+
+---
+
+## Deploying to Render
+
+The repo is Render-ready as a **Web Service**:
+
+| Setting | Value |
+| --- | --- |
+| Root directory | `server` |
+| Runtime | Node |
+| Build command | `npm install && npm run build` |
+| Start command | `npm start` |
+| Health check path | `/api/health` |
+
+Steps:
+
+1. Push this `server/` repository to GitHub/GitLab (no remote is configured yet).
+2. In Render, choose **New -> Web Service**, connect the repository and set the root directory to `server`.
+3. Build command `npm install && npm run build`, start command `npm start`, health check `/api/health`. The server already listens on `0.0.0.0:$PORT` and trusts one proxy hop (`trust proxy: 1`) for client IPs.
+4. Add environment variables from the [Environment variables](#environment-variables) table. Required production notes:
+   - `NODE_ENV=production` (leave `PORT` unset; Render injects it).
+   - `MONGODB_URI` -> MongoDB Atlas URI; allow Render egress (or `0.0.0.0/0`) in Atlas network access.
+   - `JWT_SECRET` -> long random secret, identical to the value configured in the Next.js client.
+   - `FRONTEND_URL` -> deployed client origin(s), comma-separated, no trailing slash. Add localhost as an extra entry only if you need local frontend access to the deployed API.
+   - `BACKEND_URL` -> `https://<your-service>.onrender.com` (no `/api`, no trailing slash) **before** seeding, so seeded licence PDF URLs and payment callbacks resolve publicly.
+   - `SSLCZ_IS_SANDBOX=true` plus sandbox store credentials; add the Gemini, ImgBB and Google client credentials.
+5. Deploy, confirm `GET https://<your-service>.onrender.com/api/health` returns `{ "success": true, "data": { "status": "ok", ... } }`.
+6. Open the Render Shell and run the seed once against the production database:
+
+   ```bash
+   npm run seed -- --force
+   ```
+
+   `--force` is required because `NODE_ENV=production`; the demo transactional collections are reset before regeneration. The shell prints the seeded credentials.
+7. Update the [Live deployment](#live-deployment) table above with the public API base URL (`https://<your-service>.onrender.com/api`) and replace it in the client's `NEXT_PUBLIC_API_URL`.
+
+Notes: Render's free tier spins down when idle, so the first request may take several seconds; use a paid instance or keep-alive ping if that matters. Bundled PDFs live in `public/licenses/` and are served by the running server; no persistent disk is required.
+
+---
+
+## Client repository & contract
+
+- **Client app:** [`nexmed/`](../nexmed) - sibling Next.js App Router repo in this workspace; its public remote is also pending. Replace this relative link with the published client repository URL when available.
+- The client expects this API at `NEXT_PUBLIC_API_URL` (e.g. `http://localhost:5000/api`), unwraps the `{ success, data }` envelope and sends `Authorization: Bearer <token>` from `localStorage.vonmed_token`.
+- The client middleware independently verifies the same HS256 JWT with `JWT_SECRET`; keep the secret identical in both repos.
+- All request/response shapes implemented here are mirrored in `nexmed/src/types/api.ts`.
+
+---
+
+## Known frontend/UI mismatches
+
+The backend follows the written Vonmed API contract strictly; the completed client was not modified. Three UI behaviours therefore do not match the API and surface clean API errors:
+
+1. **`pending -> confirmed` step in the operator record sheet** - the client displays a next-step action to confirm a pending appointment, but no operator transition to `confirmed` exists in the contract. Allowed operator transitions are `confirmed -> in-progress`, `confirmed -> cancelled` and `in-progress -> completed`; anything else returns `409`. (Pending appointments become `confirmed` through payment via SSLCommerz.)
+2. **Attendance "Clear mark"** - the client sends `attendance: "unmarked"`, while the API only accepts `present` or `absent` (`400`). Attendance is never sent as `unmarked`.
+3. **Attendance on `pending` appointments** - the client permits attendance marking for any non-cancelled status, but the API accepts attendance only when the status is `confirmed`, `in-progress` or `completed` (otherwise `409`).
+
+No changes were made to `nexmed/` for these mismatches.
+
+---
+
+## Verification
+
+Run locally from `server/` (no database is needed for these checks; the test helper supplies dummy environment values):
+
+```bash
+npm run typecheck
+npm test
+npm run build
+```
+
+- `tests/unit/` covers validation schemas (auth, users, doctors, slots, appointments, AI, admin, payments, contact), Dhaka date/reference helpers, NoSQL sanitizer, serializers (no hash or gateway-field leakage) and the AI emergency pre-check and JSON parser.
+- `tests/integration/http.test.ts` boots the Express app and covers health, 404 envelope, CORS allowlist, Bearer auth rejection, Zod error envelopes, AI/callback validation, malformed/oversized body handling and bundled licence PDF serving.
+
+**Not executed in this workspace:** a live seed and end-to-end calls against MongoDB, Gemini, ImgBB, SSLCommerz sandbox and Google OAuth, because no `.env` credentials or running MongoDB instance were available here. Provide real values in `.env`, run `npm run seed`, and smoke-test the endpoints after deploying.
+
+---
+
+## License / attribution
+
+Demo project for the Programming Hero Milestone assignment. Bundled PDFs in `public/licenses/` are clearly marked sample documents and are not real medical licences.
