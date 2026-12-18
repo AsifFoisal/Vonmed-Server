@@ -241,6 +241,15 @@ Additional seeded accounts (same passwords as their role):
 - **Body limit:** 1 MB JSON/urlencoded; multipart uploads accept a single `image` up to 5 MB.
 - **Input safety:** Zod schemas strip unknown keys; a recursive sanitizer removes `$`-prefixed and dotted keys from request payloads before handlers run.
 
+### The four challenges at a glance
+
+| Challenge | Endpoint(s) | Implementation highlight |
+| --- | --- | --- |
+| **Challenge 1** - Operator practice analytics | `GET /api/analytics/operator` | Self-scoped MongoDB aggregation pipelines (`$match`, `$group`, `$project`, `$dateFromString`) for summary, monthly revenue, live ratings and latest 5 paid payments. |
+| **Challenge 2** - Conflict-free appointment booking | `POST /api/appointments` (with `/api/slots` management) | Atomic `open -> booked` slot claim with transaction support and standalone fallback; `409` on double-booking; fee/doctor/date derived server-side; slot overlap checks for operators. |
+| **Challenge 3** - SSLCommerz payment flow | `POST /api/payments/init`, `POST /api/payments/success` / `/fail` / `/cancel` / `/ipn` | Hosted checkout session from server-side fee; callbacks validated server-to-server via SSLCommerz validator (status, `tran_id`, amount, currency) before idempotent paid/confirmed transitions. |
+| **Challenge 4** - Doctor search & discovery | `GET /api/doctors` (plus `/api/doctors/featured`, `/api/doctors/:id`, `/api/doctors/:id/slots`) | Compound `$and` filtering (search, department slug, location, fee range, verified badge), whitelisted sort keys (`rating`, `fee_asc`, `fee_desc`, `experience`) and pagination. |
+
 ### Public endpoints
 
 | Method | Path | Access | Description |
