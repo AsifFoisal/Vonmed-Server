@@ -102,5 +102,7 @@ export const upsertPrescriptionSchema = z.object({
 });
 
 export type CreateAppointmentInput = z.infer<typeof createAppointmentSchema>;
+export type AppointmentListQuery = z.infer<typeof appointmentListQuerySchema>;
+export type CancelAppointmentInput = z.infer<typeof cancelAppointmentSchema>;
 export type UpdateAppointmentStatusInput = z.infer<typeof updateAppointmentStatusSchema>;
 export type UpsertPrescriptionInput = z.infer<typeof upsertPrescriptionSchema>;

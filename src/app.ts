@@ -7,10 +7,13 @@ import { errorHandler } from "./middlewares/errorHandler";
 import { notFound } from "./middlewares/notFound";
 import { globalRateLimiter } from "./middlewares/rateLimits";
 import { sanitizeRequest } from "./middlewares/sanitize";
+import appointmentRoutes from "./routes/appointment.routes";
 import authRoutes from "./routes/auth.routes";
 import departmentRoutes from "./routes/department.routes";
 import doctorRoutes from "./routes/doctor.routes";
 import publicRoutes from "./routes/public.routes";
+import reviewRoutes from "./routes/review.routes";
+import savedDoctorRoutes from "./routes/savedDoctor.routes";
 import slotRoutes from "./routes/slot.routes";
 import userRoutes from "./routes/user.routes";
 
@@ -66,6 +69,9 @@ export function createApp(): Express {
   app.use("/api/departments", departmentRoutes);
   app.use("/api/doctors", doctorRoutes);
   app.use("/api/slots", slotRoutes);
+  app.use("/api/appointments", appointmentRoutes);
+  app.use("/api/reviews", reviewRoutes);
+  app.use("/api/saved-doctors", savedDoctorRoutes);
   app.use("/api", publicRoutes);
 
   app.use(notFound);

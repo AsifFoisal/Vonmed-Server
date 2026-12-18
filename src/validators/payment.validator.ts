@@ -73,3 +73,9 @@ export const contactTicketSchema = z.object({
     .min(10, "Please share at least 10 characters so our team can help.")
     .max(2000, "Message must be 2000 characters or fewer."),
 });
+
+export type InitPaymentInput = z.infer<typeof initPaymentSchema>;
+export type PaymentCallbackInput = z.infer<typeof paymentCallbackSchema>;
+export type SavedDoctorInput = z.infer<typeof savedDoctorSchema>;
+export type ReviewInput = z.infer<typeof reviewSchema>;
+export type ContactTicketInput = z.infer<typeof contactTicketSchema>;
