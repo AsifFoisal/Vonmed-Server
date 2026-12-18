@@ -11,6 +11,7 @@ import appointmentRoutes from "./routes/appointment.routes";
 import authRoutes from "./routes/auth.routes";
 import departmentRoutes from "./routes/department.routes";
 import doctorRoutes from "./routes/doctor.routes";
+import paymentRoutes from "./routes/payment.routes";
 import publicRoutes from "./routes/public.routes";
 import reviewRoutes from "./routes/review.routes";
 import savedDoctorRoutes from "./routes/savedDoctor.routes";
@@ -72,6 +73,7 @@ export function createApp(): Express {
   app.use("/api/appointments", appointmentRoutes);
   app.use("/api/reviews", reviewRoutes);
   app.use("/api/saved-doctors", savedDoctorRoutes);
+  app.use("/api/payments", paymentRoutes);
   app.use("/api", publicRoutes);
 
   app.use(notFound);
