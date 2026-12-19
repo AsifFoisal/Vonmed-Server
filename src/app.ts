@@ -4,6 +4,7 @@ import express, { type Express } from "express";
 import helmet from "helmet";
 import morgan from "morgan";
 import { env } from "./config/env";
+import { ensureDbConnection } from "./middlewares/ensureDb";
 import { errorHandler } from "./middlewares/errorHandler";
 import { notFound } from "./middlewares/notFound";
 import { globalRateLimiter } from "./middlewares/rateLimits";
@@ -72,8 +73,8 @@ export function createApp(): Express {
     })
   );
 
-  // Health check stays outside the global rate limiter so Render probes never
-  // consume the per-IP API quota.
+  // Health check stays outside the global rate limiter and database check so
+  // uptime probes never consume the per-IP API quota or depend on MongoDB.
   app.get("/api/health", (_req, res) => {
     res.status(200).json({
       success: true,
@@ -82,6 +83,9 @@ export function createApp(): Express {
   });
 
   app.use("/api", globalRateLimiter);
+  // On serverless hosts (Vercel) the app itself is the entrypoint and there is
+  // no boot step calling connectDB(), so connect lazily before API routes run.
+  app.use("/api", ensureDbConnection);
 
   app.use("/api/auth", authRoutes);
   app.use("/api/users", userRoutes);

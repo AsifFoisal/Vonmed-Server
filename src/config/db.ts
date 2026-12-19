@@ -2,20 +2,41 @@ import mongoose, { type ClientSession } from "mongoose";
 import { env } from "./env";
 
 let cachedTransactionSupport: Promise<boolean> | null = null;
+let connectionPromise: Promise<typeof mongoose> | null = null;
 
-/** Connect to MongoDB. Fails fast if the database is unreachable. */
+// A dropped connection should trigger a fresh connect on the next request
+// instead of reusing a stale promise.
+mongoose.connection.on("disconnected", () => {
+  connectionPromise = null;
+});
+
+/**
+ * Connect to MongoDB. Fails fast if the database is unreachable.
+ * Concurrent callers (e.g. parallel requests on one serverless instance)
+ * share a single in-flight connection attempt.
+ */
 export async function connectDB(uri: string = env.MONGODB_URI): Promise<typeof mongoose> {
   if (mongoose.connection.readyState === 1) return mongoose;
 
-  mongoose.set("strictQuery", true);
-  await mongoose.connect(uri, {
-    serverSelectionTimeoutMS: 15_000,
-    maxPoolSize: 10,
-  });
-  return mongoose;
+  if (!connectionPromise) {
+    mongoose.set("strictQuery", true);
+    connectionPromise = mongoose
+      .connect(uri, {
+        serverSelectionTimeoutMS: 15_000,
+        maxPoolSize: 10,
+      })
+      .catch((error: unknown) => {
+        // Allow the next request to retry after a failed connection attempt.
+        connectionPromise = null;
+        throw error;
+      });
+  }
+
+  return connectionPromise;
 }
 
 export async function disconnectDB(): Promise<void> {
+  connectionPromise = null;
   if (mongoose.connection.readyState !== 0) {
     await mongoose.disconnect();
   }

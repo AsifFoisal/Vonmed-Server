@@ -46,6 +46,7 @@ server/
 |-- package.json
 |-- tsconfig.json
 |-- tsconfig.scripts.json
+|-- vercel.json               # Vercel config (Express framework preset, region, headers)
 |-- .env.example              # Template only - never commit .env
 |-- public/
 |   `-- licenses/             # Bundled sample licence PDFs for seeded pending doctors
@@ -444,6 +445,45 @@ Steps:
 7. Update the [Live deployment](#live-deployment) table above with the public API base URL (`https://<your-service>.onrender.com/api`) and replace it in the client's `NEXT_PUBLIC_API_URL`.
 
 Notes: Render's free tier spins down when idle, so the first request may take several seconds; use a paid instance or keep-alive ping if that matters. Bundled PDFs live in `public/licenses/` and are served by the running server; no persistent disk is required.
+
+---
+
+## Deploying to Vercel
+
+The same `server/` folder also runs on Vercel as a single function using Vercel's Express framework preset (configured in `vercel.json`):
+
+| Setting | Value |
+| --- | --- |
+| Root directory | `server` |
+| Framework preset | Express (forced by `vercel.json`) |
+| Build command | Default (`npm run build` / `tsc`) |
+| Install command | `npm install --include=dev` (set by `vercel.json`) |
+| Function region | `sin1` (set by `vercel.json`; change it in `regions` to match your Atlas cluster) |
+| Health check path | `/api/health` |
+
+Steps:
+
+1. Push `server/` to GitHub/GitLab and import the repository in Vercel with **Root Directory** set to `server`.
+2. Add the variables from the [Environment variables](#environment-variables) table in **Project Settings -> Environment Variables**:
+   - `MONGODB_URI` -> MongoDB Atlas URI (allow Vercel egress, or `0.0.0.0/0`, in Atlas network access).
+   - `BACKEND_URL` -> `https://<your-project>.vercel.app` (no `/api`, no trailing slash) so SSLCommerz callbacks and seeded licence URLs resolve publicly.
+   - `FRONTEND_URL` -> deployed client origin(s), comma-separated, no trailing slash.
+   - `JWT_SECRET` (same value as the Next.js client), `GOOGLE_CLIENT_ID`, `GEMINI_API_KEY`, `IMGBB_API_KEY` and the SSLCommerz sandbox credentials.
+   - Do **not** add `NODE_ENV` manually; Vercel provides it at runtime and setting it in the dashboard can make `npm install` skip the devDependencies required by `tsc`.
+3. Deploy and confirm `GET https://<your-project>.vercel.app/api/health` returns `{ "success": true, "data": { "status": "ok", ... } }`.
+4. Seed the production database from your machine (Vercel has no shell). Point `MONGODB_URI` at Atlas, allow your IP in Atlas network access, then run:
+
+   ```bash
+   npm run seed -- --force
+   ```
+
+5. Update the [Live deployment](#live-deployment) table with `https://<your-project>.vercel.app/api` and set it as `NEXT_PUBLIC_API_URL` in the client.
+
+How it works on Vercel:
+
+- Vercel detects Express from `src/app.ts` and runs the whole Express app as one function. Because serverless functions have no boot step, the `ensureDbConnection` middleware connects Mongoose lazily (sharing one in-flight/cached connection per function instance) before any `/api` route runs. `/api/health` stays database-free.
+- Files in `public/` are served by Vercel's CDN, so `/licenses/sample-license-*.pdf` keep working without `express.static()`. Requests under `/api` and unknown paths are routed to the Express function.
+- Vercel caps function request bodies at 4.5 MB, so image uploads must stay under that size even though the API allows up to 5 MB.
 
 ---
 
