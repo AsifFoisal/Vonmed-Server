@@ -5,10 +5,12 @@
  *   npm run seed
  *   npm run seed -- --force   (required when NODE_ENV=production)
  *
- * - Upserts the 6 departments, the admin account, 12 approved doctors, 3
- *   pending doctor applications, the demo patient and 4 supporting patients.
- * - Regenerates demo transactional data (slots, appointments, payments,
- *   reviews) and 6 testimonials so re-running yields the same demo state.
+ * - Upserts the 6 departments, the admin account, 12 approved doctors with
+ *   realistic portraits, 3 pending doctor applications, the demo patient and
+ *   4 supporting patients.
+ * - Regenerates demo transactional data (slots, 24 completed/active
+ *   appointments, payments, reviews) and 8 testimonials with patient avatars
+ *   so re-running yields the same demo state.
  * - Recomputes doctor ratingAvg/ratingCount from seeded reviews.
  * - Requires `--force` in production because demo transactional tables are
  *   reset before regeneration.
@@ -135,6 +137,16 @@ function licenseUrl(file: string): string {
   return `${env.BACKEND_URL}/licenses/${file}`;
 }
 
+/** Square, face-cropped portrait for doctor profile cards. */
+function doctorPortrait(id: string): string {
+  return `https://images.unsplash.com/${id}?auto=format&fit=crop&crop=faces&w=800&h=800&q=80`;
+}
+
+/** Compact avatar used in reviews, appointments and testimonials. */
+function avatar(id: string): string {
+  return `https://images.unsplash.com/${id}?auto=format&fit=crop&crop=faces&w=256&h=256&q=80`;
+}
+
 const DOCTORS: readonly DoctorSpec[] = [
   /* ---------------------------- Approved (12) ---------------------------- */
   {
@@ -143,7 +155,7 @@ const DOCTORS: readonly DoctorSpec[] = [
     phone: "+8801711000101",
     location: "Dhanmondi, Dhaka",
     bio: "Dr. Farhana Rahman is a consultant cardiologist with 14 years of experience managing coronary artery disease, hypertension and heart rhythm disorders. She leads the cardiology clinic at Square Hospital and focuses on preventive heart care.",
-    image: "",
+    image: "/images/doc-farhana.jpg",
     departmentSlug: "cardiology",
     clinicName: "Square Hospital",
     experienceYears: 14,
@@ -160,7 +172,7 @@ const DOCTORS: readonly DoctorSpec[] = [
     phone: "+8801711000102",
     location: "Panthapath, Dhaka",
     bio: "Dr. Imran Hossain Khan has 18 years of experience in interventional and preventive cardiology. He has a special interest in cholesterol management, palpitations and post-angioplasty rehabilitation.",
-    image: "",
+    image: doctorPortrait("photo-1612531386530-97286d97c2d2"),
     departmentSlug: "cardiology",
     clinicName: "Labaid Specialized Hospital",
     experienceYears: 18,
@@ -182,7 +194,7 @@ const DOCTORS: readonly DoctorSpec[] = [
     phone: "+8801711000103",
     location: "Gulshan, Dhaka",
     bio: "Dr. Nusrat Jahan Chowdhury is a neurologist with 12 years of experience treating migraine, epilepsy and stroke survivors. She combines careful clinical assessment with clear, practical follow-up plans for her patients.",
-    image: "",
+    image: "/images/doc-nusrat.jpg",
     departmentSlug: "neurology",
     clinicName: "Evercare Hospital Dhaka",
     experienceYears: 12,
@@ -199,7 +211,7 @@ const DOCTORS: readonly DoctorSpec[] = [
     phone: "+8801711000104",
     location: "Agrabad, Chattogram",
     bio: "Dr. Shahriar Kabir has 16 years of experience in neurology, with a focus on movement disorders and memory clinics. He is known for explaining complex neurological conditions in simple language.",
-    image: "",
+    image: doctorPortrait("photo-1637059824899-a441006a6875"),
     departmentSlug: "neurology",
     clinicName: "Chattogram Medical Centre",
     experienceYears: 16,
@@ -216,7 +228,7 @@ const DOCTORS: readonly DoctorSpec[] = [
     phone: "+8801711000105",
     location: "Mirpur, Dhaka",
     bio: "Dr. Sabrina Ahmed is a paediatrician with 11 years of experience caring for newborns, children and adolescents. She has a gentle approach with young patients and supports parents with practical home-care advice.",
-    image: "",
+    image: doctorPortrait("photo-1614608682850-e0d6ed316d47"),
     departmentSlug: "pediatrics",
     clinicName: "Dhaka Shishu Hospital",
     experienceYears: 11,
@@ -233,7 +245,7 @@ const DOCTORS: readonly DoctorSpec[] = [
     phone: "+8801711000106",
     location: "Nasirabad, Chattogram",
     bio: "Dr. Mahmudul Hasan has 9 years of experience in general paediatrics and newborn care. He focuses on childhood nutrition, hydration and helping families manage common childhood illnesses confidently.",
-    image: "",
+    image: "/images/doc-mahmud.jpg",
     departmentSlug: "pediatrics",
     clinicName: "Parkview Hospital Chattogram",
     experienceYears: 9,
@@ -250,7 +262,7 @@ const DOCTORS: readonly DoctorSpec[] = [
     phone: "+8801711000107",
     location: "Banani, Dhaka",
     bio: "Dr. Tanzila Akter is a dermatologist with 8 years of experience treating acne, eczema, psoriasis and hair loss. She believes in simple, evidence-based skincare routines that patients can maintain long term.",
-    image: "",
+    image: doctorPortrait("photo-1651008376811-b90baee60c1f"),
     departmentSlug: "dermatology",
     clinicName: "Popular Diagnostic Centre",
     experienceYears: 8,
@@ -267,7 +279,7 @@ const DOCTORS: readonly DoctorSpec[] = [
     phone: "+8801711000108",
     location: "Zindabazar, Sylhet",
     bio: "Dr. Rezaul Karim has 13 years of experience in dermatology, managing skin infections, pigmentation and allergic skin disease. He provides clear treatment plans for both clinic and online follow-ups.",
-    image: "",
+    image: doctorPortrait("photo-1612349317150-e413f6a5b16d"),
     departmentSlug: "dermatology",
     clinicName: "Skin & VD Hospital Sylhet",
     experienceYears: 13,
@@ -284,7 +296,7 @@ const DOCTORS: readonly DoctorSpec[] = [
     phone: "+8801711000109",
     location: "Mohakhali, Dhaka",
     bio: "Dr. Arif Mahmud Sarker is an orthopaedic surgeon with 20 years of experience in trauma, sports injuries and joint care. He emphasises early rehabilitation and safe return to daily activity.",
-    image: "",
+    image: doctorPortrait("photo-1622902046580-2b47f47f5471"),
     departmentSlug: "orthopedics",
     clinicName: "NITOR",
     experienceYears: 20,
@@ -301,7 +313,7 @@ const DOCTORS: readonly DoctorSpec[] = [
     phone: "+8801711000110",
     location: "Sonadanga, Khulna",
     bio: "Dr. Mitu Chowdhury has 10 years of experience in orthopaedics with a special interest in spine health and arthritis care. She guides patients through exercise-based recovery alongside medical treatment.",
-    image: "",
+    image: doctorPortrait("photo-1527613426441-4da17471b66d"),
     departmentSlug: "orthopedics",
     clinicName: "Khulna City Medical Centre",
     experienceYears: 10,
@@ -318,7 +330,7 @@ const DOCTORS: readonly DoctorSpec[] = [
     phone: "+8801711000111",
     location: "Shahbagh, Dhaka",
     bio: "Dr. Kamrul Islam is a general physician with 22 years of experience managing diabetes, hypertension, thyroid disease and undiagnosed fevers. He takes time to explain test results and lifestyle goals.",
-    image: "",
+    image: "/images/doc-kamrul.jpg",
     departmentSlug: "general-medicine",
     clinicName: "Dhaka Medical College Hospital",
     experienceYears: 22,
@@ -335,7 +347,7 @@ const DOCTORS: readonly DoctorSpec[] = [
     phone: "+8801711000112",
     location: "Shaheb Bazar, Rajshahi",
     bio: "Dr. Sadia Sultana has 6 years of experience in general medicine, focusing on common infections, anaemia and preventive health check-ups. She is known for her friendly and thorough consultations.",
-    image: "",
+    image: doctorPortrait("photo-1666214280557-f1b5022eb634"),
     departmentSlug: "general-medicine",
     clinicName: "Rajshahi Medical College Hospital",
     experienceYears: 6,
@@ -359,7 +371,7 @@ const DOCTORS: readonly DoctorSpec[] = [
     phone: "+8801711000113",
     location: "Uttara, Dhaka",
     bio: "Dr. Rafiqul Islam has 6 years of experience in cardiology and is applying to join Vonmed's cardiology panel. He has a special interest in hypertension and preventive heart checks.",
-    image: "",
+    image: doctorPortrait("photo-1582750433449-648ed127bb54"),
     departmentSlug: "cardiology",
     clinicName: "Labaid Diagnostic Centre, Uttara",
     experienceYears: 6,
@@ -376,7 +388,7 @@ const DOCTORS: readonly DoctorSpec[] = [
     phone: "+8801711000114",
     location: "Khulshi, Chattogram",
     bio: "Dr. Farzana Yasmin has 7 years of experience in dermatology and is awaiting credential verification. She treats acne, eczema and allergic skin conditions with a patient-centred approach.",
-    image: "",
+    image: doctorPortrait("photo-1591604021695-0c69b7c05981"),
     departmentSlug: "dermatology",
     clinicName: "Comfort Diagnostic Centre",
     experienceYears: 7,
@@ -393,7 +405,7 @@ const DOCTORS: readonly DoctorSpec[] = [
     phone: "+8801711000115",
     location: "Amberkhana, Sylhet",
     bio: "Dr. Tanjir Hossain has 8 years of experience in general medicine and has applied to offer consultations on Vonmed. He manages fevers, respiratory infections and diabetes follow-up.",
-    image: "",
+    image: doctorPortrait("photo-1584467735815-f778f274e296"),
     departmentSlug: "general-medicine",
     clinicName: "Mount Adora Hospital, Sylhet",
     experienceYears: 8,
@@ -412,6 +424,7 @@ interface PatientSpec {
   phone: string;
   location: string;
   bio: string;
+  image: string;
 }
 
 const DEMO_PATIENT: PatientSpec = {
@@ -420,6 +433,7 @@ const DEMO_PATIENT: PatientSpec = {
   phone: "+8801712000001",
   location: "Dhanmondi, Dhaka",
   bio: "Vonmed demo patient.",
+  image: avatar("photo-1507003211169-0a1dd7228f2d"),
 };
 
 const SUPPORT_PATIENTS: readonly PatientSpec[] = [
@@ -428,28 +442,32 @@ const SUPPORT_PATIENTS: readonly PatientSpec[] = [
     name: "Ayesha Siddika",
     phone: "+8801811000202",
     location: "Uttara, Dhaka",
-    bio: "",
+    bio: "School teacher and mother of two.",
+    image: avatar("photo-1494790108377-be9c29b29330"),
   },
   {
     email: "rafiul.hasan@vonmed.com",
     name: "Rafiul Hasan",
     phone: "+8801811000203",
     location: "Nasirabad, Chattogram",
-    bio: "",
+    bio: "Marketing executive who prefers online follow-ups.",
+    image: avatar("photo-1500648767791-00dcc994a43e"),
   },
   {
     email: "sumaiya.akter@vonmed.com",
     name: "Sumaiya Akter",
     phone: "+8801811000204",
     location: "Zindabazar, Sylhet",
-    bio: "",
+    bio: "Small business owner.",
+    image: avatar("photo-1544005313-94ddf0286df2"),
   },
   {
     email: "mehedi.hasan@vonmed.com",
     name: "Mehedi Hasan",
     phone: "+8801811000205",
     location: "Sonadanga, Khulna",
-    bio: "",
+    bio: "University student and amateur footballer.",
+    image: avatar("photo-1506794778202-cad84cf45f1d"),
   },
 ];
 
@@ -458,6 +476,7 @@ const TESTIMONIALS: ReadonlyArray<{
   location: string;
   quote: string;
   rating: number;
+  image: string;
 }> = [
   {
     patientName: "Rafiqul Islam",
@@ -465,6 +484,7 @@ const TESTIMONIALS: ReadonlyArray<{
     quote:
       "Booking a cardiology consultation took less than two minutes, and Dr. Farhana explained every test report patiently. The invoice and prescription were ready in my account right away.",
     rating: 5,
+    image: avatar("photo-1472099645785-5658abf4ff4e"),
   },
   {
     patientName: "Nusrat Jahan",
@@ -472,6 +492,7 @@ const TESTIMONIALS: ReadonlyArray<{
     quote:
       "I consulted a neurologist online for my migraines. The video slot started on time and the follow-up advice was clear and reassuring.",
     rating: 5,
+    image: avatar("photo-1580489944761-15a19d654956"),
   },
   {
     patientName: "Tahmid Hasan",
@@ -479,6 +500,7 @@ const TESTIMONIALS: ReadonlyArray<{
     quote:
       "My son's fever worried us at night. We found a paediatrician, booked the next morning slot and got a clear treatment plan.",
     rating: 5,
+    image: avatar("photo-1552058544-f2b08422138a"),
   },
   {
     patientName: "Sumaiya Akter",
@@ -486,6 +508,7 @@ const TESTIMONIALS: ReadonlyArray<{
     quote:
       "The skin specialist reviewed my symptoms carefully and suggested a simple routine that cleared my rash within two weeks.",
     rating: 5,
+    image: avatar("photo-1544005313-94ddf0286df2"),
   },
   {
     patientName: "Md. Arifur Rahman",
@@ -493,6 +516,7 @@ const TESTIMONIALS: ReadonlyArray<{
     quote:
       "After my knee injury, booking an orthopaedic consultation and paying through SSLCommerz was smooth and secure.",
     rating: 4,
+    image: avatar("photo-1519085360753-af0119f7cbe7"),
   },
   {
     patientName: "Farzana Yasmin",
@@ -500,6 +524,23 @@ const TESTIMONIALS: ReadonlyArray<{
     quote:
       "As a busy teacher, the online general medicine consultation saved me a whole day. Genuinely helpful and easy to use.",
     rating: 5,
+    image: avatar("photo-1531123897727-8f129e1688ce"),
+  },
+  {
+    patientName: "Shamima Nasrin",
+    location: "Mirpur, Dhaka",
+    quote:
+      "I booked an online consultation for my mother's diabetes review. The doctor went through her reports, adjusted the medicine and sent the prescription to my account within minutes.",
+    rating: 5,
+    image: avatar("photo-1573496359142-b8d87734a5a2"),
+  },
+  {
+    patientName: "Jahid Hasan",
+    location: "Bogura, Rajshahi",
+    quote:
+      "I needed an urgent orthopaedic opinion after a cycling injury. A slot was available the same afternoon and the doctor explained my X-ray clearly.",
+    rating: 4,
+    image: avatar("photo-1500648767791-00dcc994a43e"),
   },
 ];
 
@@ -568,6 +609,7 @@ interface UserUpsertSpec {
   phone?: string;
   location?: string;
   bio?: string;
+  image?: string;
 }
 
 async function upsertUser(
@@ -579,7 +621,7 @@ async function upsertUser(
     email: spec.email.toLowerCase(),
     password: await passwordHash(spec.password),
     role: spec.role,
-    image: "",
+    image: spec.image ?? "",
     phone: spec.phone ?? "",
     bio: spec.bio ?? "",
     location: spec.location ?? "",
@@ -709,6 +751,7 @@ async function seedUsers(
         phone: spec.phone,
         location: spec.location,
         bio: spec.bio,
+        image: spec.image,
       },
       {
         department: departmentId,
@@ -740,6 +783,7 @@ async function seedUsers(
     phone: DEMO_PATIENT.phone,
     location: DEMO_PATIENT.location,
     bio: DEMO_PATIENT.bio,
+    image: DEMO_PATIENT.image,
   });
   usersByEmail.set(demoPatient.email, demoPatient);
 
@@ -752,6 +796,7 @@ async function seedUsers(
       phone: spec.phone,
       location: spec.location,
       bio: spec.bio,
+      image: spec.image,
     });
     usersByEmail.set(patient.email, patient);
   }
@@ -1043,6 +1088,329 @@ const COMPLETED_APPOINTMENTS: readonly CompletedAppointmentSpec[] = [
     review: {
       rating: 4,
       comment: "Kind and attentive. The medicine advice helped me recover quickly.",
+    },
+  },
+
+  /* ---------- Second round of completed visits (all 12 approved) ---------- */
+  {
+    doctorEmail: DEMO_DOCTOR_EMAIL,
+    patientEmail: "ayesha.siddika@vonmed.com",
+    daysAgo: 45,
+    startTime: "16:30",
+    mode: "online",
+    symptoms: "Occasional palpitations and raised blood pressure readings at home.",
+    review: {
+      rating: 5,
+      comment:
+        "Dr. Farhana reviewed my home BP log and ECG, adjusted my medication and explained the warning signs clearly.",
+    },
+    prescription: {
+      medications: [
+        {
+          name: "Tab. Amlodipine",
+          dosage: "5 mg",
+          frequency: "Once daily in the morning",
+          duration: "30 days",
+        },
+      ],
+      advice:
+        "Keep a daily home blood pressure log and limit added salt.",
+      notes: "Home BP readings averaging 148/92 mmHg. Review in 4 weeks.",
+    },
+  },
+  {
+    doctorEmail: "imran.khan@vonmed.com",
+    patientEmail: "rafiul.hasan@vonmed.com",
+    daysAgo: 42,
+    startTime: "10:00",
+    mode: "in-person",
+    symptoms: "High cholesterol on a recent health check and family history of heart disease.",
+    review: {
+      rating: 4,
+      comment:
+        "Explained my lipid profile in detail and gave practical diet and exercise targets. The clinic was busy but the consultation was thorough.",
+    },
+    prescription: {
+      medications: [
+        {
+          name: "Tab. Rosuvastatin",
+          dosage: "10 mg",
+          frequency: "Once daily at night",
+          duration: "30 days",
+        },
+      ],
+      advice:
+        "Reduce fried food, walk briskly for 30 minutes five days a week and repeat the lipid profile in 6 weeks.",
+      notes: "LDL-C 4.1 mmol/L. Lifestyle changes plus statin therapy started.",
+    },
+  },
+  {
+    doctorEmail: "nusrat.chowdhury@vonmed.com",
+    patientEmail: "sumaiya.akter@vonmed.com",
+    daysAgo: 38,
+    startTime: "10:00",
+    mode: "online",
+    symptoms: "Frequent headaches with disturbed sleep for the past month.",
+    review: {
+      rating: 5,
+      comment:
+        "She listened carefully to my headache pattern and sleep routine and gave a simple treatment plan that helped within a week.",
+    },
+    prescription: {
+      medications: [
+        {
+          name: "Tab. Amitriptyline",
+          dosage: "10 mg",
+          frequency: "Once daily at bedtime",
+          duration: "14 days",
+        },
+      ],
+      advice:
+        "Keep a regular sleep schedule and limit screen time for an hour before bed.",
+      notes: "Follow up if headaches become more frequent or severe.",
+    },
+  },
+  {
+    doctorEmail: "shahriar.kabir@vonmed.com",
+    patientEmail: "mehedi.hasan@vonmed.com",
+    daysAgo: 52,
+    startTime: "09:30",
+    mode: "in-person",
+    symptoms: "Slight numbness and tingling in the hands at night.",
+    review: {
+      rating: 4,
+      comment:
+        "A careful examination and clear explanation of the nerve test he advised. I left knowing exactly what to do next.",
+    },
+  },
+  {
+    doctorEmail: "sabrina.ahmed@vonmed.com",
+    patientEmail: DEMO_PATIENT_EMAIL,
+    daysAgo: 35,
+    startTime: "16:30",
+    mode: "online",
+    symptoms: "Seasonal allergy and vaccination schedule question for my 3-year-old daughter.",
+    review: {
+      rating: 5,
+      comment:
+        "Dr. Sabrina was wonderful with our daughter and explained the allergy medicines and next vaccines step by step.",
+    },
+    prescription: {
+      medications: [
+        {
+          name: "Syp. Cetirizine",
+          dosage: "5 ml",
+          frequency: "Once daily at night",
+          duration: "5 days",
+        },
+      ],
+      advice:
+        "Keep the child away from dust and smoke. Saline nasal drops can be used if the nose is stuffy.",
+      notes: "Mild allergic rhinitis. Review after two weeks if the cough persists.",
+    },
+  },
+  {
+    doctorEmail: "mahmudul.hasan@vonmed.com",
+    patientEmail: "ayesha.siddika@vonmed.com",
+    daysAgo: 48,
+    startTime: "18:00",
+    mode: "in-person",
+    symptoms: "Toddler with fever and pulling at the right ear for two days.",
+    review: {
+      rating: 5,
+      comment:
+        "He checked my son's ears and throat thoroughly and explained the antibiotic course clearly. The fever was gone by the next evening.",
+    },
+    prescription: {
+      medications: [
+        {
+          name: "Syp. Amoxicillin",
+          dosage: "5 ml",
+          frequency: "Three times daily after meals",
+          duration: "5 days",
+        },
+        {
+          name: "Syp. Paracetamol",
+          dosage: "5 ml",
+          frequency: "As needed for fever, at least 6 hours apart",
+          duration: "3 days",
+        },
+      ],
+      advice: "Complete the full antibiotic course and keep the child well hydrated.",
+      notes: "Right-sided acute otitis media. Follow up if fever persists beyond 48 hours.",
+    },
+  },
+  {
+    doctorEmail: "tanzila.akter@vonmed.com",
+    patientEmail: "rafiul.hasan@vonmed.com",
+    daysAgo: 55,
+    startTime: "10:30",
+    mode: "online",
+    symptoms: "Acne breakouts and dark spots on the face for six months.",
+    review: {
+      rating: 4,
+      comment:
+        "Helpful and practical skincare advice. The routine she suggested is simple and my breakouts have reduced a lot.",
+    },
+    prescription: {
+      medications: [
+        {
+          name: "Gel. Adapalene 0.1%",
+          dosage: "Pea-sized amount",
+          frequency: "Apply at night on dry skin",
+          duration: "6 weeks",
+        },
+        {
+          name: "Gel. Benzoyl peroxide 2.5%",
+          dosage: "Thin layer",
+          frequency: "Apply in the morning",
+          duration: "6 weeks",
+        },
+      ],
+      advice:
+        "Use a gentle face wash and apply daily sunscreen. Avoid picking at spots.",
+      notes: "Mild to moderate acne vulgaris. Review in 6 weeks.",
+    },
+  },
+  {
+    doctorEmail: "rezaul.karim@vonmed.com",
+    patientEmail: "sumaiya.akter@vonmed.com",
+    daysAgo: 40,
+    startTime: "17:00",
+    mode: "in-person",
+    symptoms: "Recurring fungal infection between the toes and on the sole for months.",
+    review: {
+      rating: 5,
+      comment:
+        "He treated the infection properly and explained how to prevent it from returning. I finally feel comfortable walking again.",
+    },
+    prescription: {
+      medications: [
+        {
+          name: "Tab. Fluconazole",
+          dosage: "150 mg",
+          frequency: "Once weekly",
+          duration: "4 weeks",
+        },
+        {
+          name: "Cream. Terbinafine",
+          dosage: "Thin layer",
+          frequency: "Apply twice daily",
+          duration: "4 weeks",
+        },
+      ],
+      advice: "Keep feet dry, change socks daily and avoid sharing footwear.",
+      notes: "Tinea pedis. Review after 4 weeks if not completely clear.",
+    },
+  },
+  {
+    doctorEmail: "arif.sarker@vonmed.com",
+    patientEmail: "mehedi.hasan@vonmed.com",
+    daysAgo: 58,
+    startTime: "17:00",
+    mode: "online",
+    symptoms: "Right shoulder pain and stiffness after a gym injury.",
+    review: {
+      rating: 5,
+      comment:
+        "He reviewed my X-ray over video and walked me through the physiotherapy exercises. My shoulder movement is much better now.",
+    },
+    prescription: {
+      medications: [
+        {
+          name: "Tab. Naproxen",
+          dosage: "500 mg",
+          frequency: "Twice daily after meals",
+          duration: "5 days",
+        },
+        {
+          name: "Tab. Esomeprazole",
+          dosage: "20 mg",
+          frequency: "Once daily before breakfast",
+          duration: "5 days",
+        },
+      ],
+      advice:
+        "Apply ice for 15 minutes twice daily, avoid overhead lifting for two weeks and continue physiotherapy.",
+      notes: "Rotator cuff strain. X-ray shows no fracture or dislocation.",
+    },
+  },
+  {
+    doctorEmail: "mitu.chowdhury@vonmed.com",
+    patientEmail: DEMO_PATIENT_EMAIL,
+    daysAgo: 33,
+    startTime: "09:00",
+    mode: "in-person",
+    symptoms: "Lower back stiffness and pain after long hours at a desk.",
+    review: {
+      rating: 4,
+      comment:
+        "Dr. Mitu showed me posture corrections and a short stretching routine. My back pain has eased a lot in two weeks.",
+    },
+    prescription: {
+      medications: [
+        {
+          name: "Tab. Paracetamol",
+          dosage: "500 mg",
+          frequency: "As needed for pain, up to three times daily",
+          duration: "5 days",
+        },
+      ],
+      advice:
+        "Take a short walk every hour, do core-strengthening exercises daily and avoid lifting heavy weights.",
+      notes: "Mechanical lower back pain. No red flags on examination.",
+    },
+  },
+  {
+    doctorEmail: "kamrul.islam@vonmed.com",
+    patientEmail: "ayesha.siddika@vonmed.com",
+    daysAgo: 50,
+    startTime: "17:30",
+    mode: "online",
+    symptoms: "Routine follow-up for hypothyroidism and borderline blood sugar.",
+    review: {
+      rating: 5,
+      comment:
+        "A very patient physician. He reviewed my thyroid and sugar reports and explained every value before adjusting my dose.",
+    },
+    prescription: {
+      medications: [
+        {
+          name: "Tab. Levothyroxine",
+          dosage: "50 mcg",
+          frequency: "Once daily on an empty stomach",
+          duration: "30 days",
+        },
+      ],
+      advice:
+        "Take the tablet 30 minutes before breakfast and repeat TSH and fasting blood sugar in 6 weeks.",
+      notes: "TSH 5.8 mIU/L. Dose increased from 25 mcg to 50 mcg daily.",
+    },
+  },
+  {
+    doctorEmail: "sadia.sultana@vonmed.com",
+    patientEmail: "rafiul.hasan@vonmed.com",
+    daysAgo: 36,
+    startTime: "18:00",
+    mode: "in-person",
+    symptoms: "High fever, body ache and weakness for three days.",
+    review: {
+      rating: 4,
+      comment:
+        "She examined me carefully, ruled out dengue complications and explained the warning signs clearly. I recovered within a week.",
+    },
+    prescription: {
+      medications: [
+        {
+          name: "Tab. Paracetamol",
+          dosage: "650 mg",
+          frequency: "Every 6 hours as needed for fever",
+          duration: "3 days",
+        },
+      ],
+      advice:
+        "Drink plenty of fluids, rest and monitor your temperature twice daily.",
+      notes: "CBC and dengue NS1 negative. Viral fever — review if fever lasts beyond 5 days.",
     },
   },
 ];
@@ -1418,6 +1786,7 @@ async function seedTestimonials(): Promise<void> {
       location: item.location,
       quote: item.quote,
       rating: item.rating,
+      image: item.image,
       isFeatured: true,
     }))
   );
