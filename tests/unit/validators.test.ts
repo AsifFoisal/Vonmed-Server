@@ -31,7 +31,7 @@ import {
 } from "../../src/validators/admin.validator";
 import {
   initPaymentSchema,
-  paymentCallbackSchema,
+  confirmPaymentSchema,
   reviewSchema,
 } from "../../src/validators/payment.validator";
 import { contactTicketSchema } from "../../src/validators/public.validator";
@@ -85,6 +85,20 @@ test("registerSchema accepts user/operator and rejects admin or weak passwords",
     name: "Short",
     email: "weak@example.com",
     password: "Aa1",
+  });
+
+  const withAvatar = registerSchema.parse({
+    name: "Tanvir Ahmed",
+    email: "tanvir@example.com",
+    password: "Password1",
+    image: "https://i.ibb.co/abc123/avatar.png",
+  });
+  assert.equal(withAvatar.image, "https://i.ibb.co/abc123/avatar.png");
+  expectInvalid(registerSchema, {
+    name: "Tanvir Ahmed",
+    email: "tanvir@example.com",
+    password: "Password1",
+    image: "not-a-url",
   });
 });
 
@@ -322,10 +336,14 @@ test("department schemas accept optional slug and reject invalid values", () => 
 /* Payments, reviews & contact                                                */
 /* -------------------------------------------------------------------------- */
 
-test("payment callbacks require tran_id; init requires a valid appointment id", () => {
-  assert.equal(paymentCallbackSchema.parse({ tran_id: "TX-1" }).tran_id, "TX-1");
-  const cbError = expectInvalid(paymentCallbackSchema, {});
-  assert.ok(cbError.issues.some((issue) => issue.path.includes("tran_id")));
+test("payment confirm requires a Stripe session id; init requires a valid appointment id", () => {
+  assert.equal(
+    confirmPaymentSchema.parse({ sessionId: "cs_test_123abc" }).sessionId,
+    "cs_test_123abc"
+  );
+  const cbError = expectInvalid(confirmPaymentSchema, {});
+  assert.ok(cbError.issues.some((issue) => issue.path.includes("sessionId")));
+  expectInvalid(confirmPaymentSchema, { sessionId: "not-a-session" });
   assert.equal(initPaymentSchema.parse({ appointmentId: OID }).appointmentId, OID);
   expectInvalid(initPaymentSchema, { appointmentId: "abc" });
 });

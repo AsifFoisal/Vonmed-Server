@@ -17,6 +17,7 @@ import authRoutes from "./routes/auth.routes";
 import departmentRoutes from "./routes/department.routes";
 import doctorRoutes from "./routes/doctor.routes";
 import paymentRoutes from "./routes/payment.routes";
+import { paymentWebhook } from "./controllers/payment.controller";
 import publicRoutes from "./routes/public.routes";
 import reviewRoutes from "./routes/review.routes";
 import savedDoctorRoutes from "./routes/savedDoctor.routes";
@@ -55,7 +56,16 @@ export function createApp(): Express {
     app.use(morgan(env.IS_PRODUCTION ? "combined" : "dev"));
   }
 
-  // 1 MB JSON bodies. URL-encoded parser is required for SSLCommerz callbacks.
+  // Stripe webhooks need the raw request bytes for signature verification, so
+  // this route is mounted before the JSON parser and the global rate limiter.
+  app.post(
+    "/api/payments/webhook",
+    express.raw({ type: "application/json", limit: "1mb" }),
+    ensureDbConnection,
+    paymentWebhook
+  );
+
+  // 1 MB JSON bodies.
   app.use(express.json({ limit: "1mb" }));
   app.use(express.urlencoded({ extended: false, limit: "1mb" }));
   app.use(sanitizeRequest);

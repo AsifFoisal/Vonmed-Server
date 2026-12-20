@@ -1,4 +1,5 @@
 import type { ClientSession, Types } from "mongoose";
+import type Stripe from "stripe";
 import { env } from "../config/env";
 import { runInTransaction } from "../config/db";
 import { Appointment, Payment } from "../models";
@@ -8,13 +9,19 @@ import { todayDhaka } from "../utils/dates";
 import {
   generateBookingRef,
   generateTransactionId,
+  isValidObjectId,
   toObjectId,
 } from "../utils/ids";
 import type { InitPaymentInput } from "../validators/payment.validator";
 import {
-  createSslcommerzSession,
-  validateSslcommerzTransaction,
-} from "./sslcommerz.service";
+  cleanStripeSession,
+  computeStripeCharge,
+  createStripeCheckoutSession,
+  expireStripeCheckoutSession,
+  getStripePaymentIntentId,
+  retrieveStripeCheckoutSession,
+  type StripeCharge,
+} from "./stripe.service";
 import { serializePayment } from "./serializers";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -22,50 +29,6 @@ type LeanRecord = Record<string, any>;
 
 const GATEWAY_UNAVAILABLE_MESSAGE =
   "We could not connect to the payment gateway right now. Please try again in a moment.";
-
-/** Whitelisted, non-sensitive subset of SSLCommerz validation fields. */
-const GATEWAY_RESPONSE_FIELDS = [
-  "status",
-  "tran_id",
-  "val_id",
-  "amount",
-  "currency",
-  "store_amount",
-  "bank_tran_id",
-  "card_type",
-  "card_brand",
-  "card_issuer",
-  "card_country",
-  "currency_amount",
-  "currency_rate",
-  "base_finance",
-  "tran_date",
-  "risk_level",
-  "risk_title",
-] as const;
-
-function cleanGatewayResponse(raw: Record<string, unknown>): Record<string, unknown> {
-  const clean: Record<string, unknown> = {};
-  for (const field of GATEWAY_RESPONSE_FIELDS) {
-    const value = raw[field];
-    if (value === undefined || value === null) continue;
-    if (typeof value === "string") {
-      clean[field] = value.slice(0, 200);
-    } else if (typeof value === "number" || typeof value === "boolean") {
-      clean[field] = value;
-    }
-  }
-  return clean;
-}
-
-function buildFrontendUrl(path: string, query: Record<string, string | undefined>): string {
-  const params = new URLSearchParams();
-  for (const [key, value] of Object.entries(query)) {
-    if (value) params.set(key, value);
-  }
-  const queryString = params.toString();
-  return `${env.primaryFrontendUrl}${path}${queryString ? `?${queryString}` : ""}`;
-}
 
 /** Patient payment history, newest first, with appointment + doctor summary. */
 export async function listMyPayments(patientId: string) {
@@ -88,7 +51,8 @@ async function createPendingPayment(
   appointmentId: Types.ObjectId,
   patientId: Types.ObjectId,
   doctorId: Types.ObjectId,
-  amount: number
+  amount: number,
+  charge: StripeCharge
 ) {
   for (let attempt = 0; attempt < 6; attempt += 1) {
     // Nudge the clock slightly on retries so timestamp-based tran IDs differ.
@@ -102,9 +66,11 @@ async function createPendingPayment(
         doctorId,
         amount,
         currency: "BDT",
-        provider: "sslcommerz",
+        provider: "stripe",
         transactionId: generateTransactionId(String(appointmentId), now),
         bookingRef: generateBookingRef(now),
+        chargeAmount: charge.amount,
+        chargeCurrency: charge.currency,
         status: "pending",
       });
     } catch (error) {
@@ -122,24 +88,26 @@ async function createPendingPayment(
 }
 
 /**
- * Initialise an SSLCommerz hosted-checkout payment for a pending, unpaid
+ * Initialise a Stripe-hosted Checkout payment for a pending, unpaid
  * appointment owned by the caller.
  *
  * The amount is always taken from the appointment (`fee`) and the requested
  * payment record — never from the client. An existing pending Payment record
- * is reused (refreshed) so repeated clicks do not create duplicate bookings;
- * a gateway failure marks that attempt failed and the next call starts fresh.
+ * (and its still-open Checkout Session, when the charge matches) is reused so
+ * repeated clicks do not create duplicate bookings or sessions; a gateway
+ * failure marks that attempt failed and the next call starts fresh.
  */
 export async function initPayment(patientId: string, input: InitPaymentInput) {
-  if (!env.SSLCZ_CONFIGURED) {
+  if (!env.STRIPE_CONFIGURED) {
     throw new ApiError(
       503,
-      "Online payments are unavailable until SSLCommerz credentials are configured."
+      "Online payments are unavailable until Stripe credentials are configured."
     );
   }
 
   const appointment = await Appointment.findById(input.appointmentId)
     .populate({ path: "patientId", select: "name email phone location" })
+    .populate({ path: "doctorId", select: "name" })
     .lean();
 
   if (!appointment) {
@@ -175,6 +143,7 @@ export async function initPayment(patientId: string, input: InitPaymentInput) {
     throw ApiError.conflict("This appointment has already been paid.");
   }
 
+  const charge = computeStripeCharge(fee);
   const appointmentObjectId = appointment._id as Types.ObjectId;
   const ownerObjectId = toObjectId(ownerId);
   const doctorObjectId = (
@@ -192,38 +161,99 @@ export async function initPayment(patientId: string, input: InitPaymentInput) {
     .sort({ createdAt: -1, _id: -1 })
     .exec();
 
-  if (payment) {
-    // Refresh the existing pending attempt with the authoritative amount.
-    if (payment.amount !== fee) {
-      payment.amount = fee;
-      await payment.save();
-    }
-  } else {
+  if (!payment) {
     payment = await createPendingPayment(
       appointmentObjectId,
       ownerObjectId,
       doctorObjectId,
-      fee
+      fee,
+      charge
     );
   }
 
+  const paymentId = String(payment._id);
+
+  // Reuse a still-open Checkout Session when the amount hasn't changed.
+  if (payment.stripeSessionId) {
+    let existingSession: Stripe.Checkout.Session | null = null;
+    try {
+      existingSession = await retrieveStripeCheckoutSession(payment.stripeSessionId);
+    } catch {
+      existingSession = null;
+    }
+
+    if (
+      existingSession &&
+      existingSession.metadata?.paymentId === paymentId
+    ) {
+      if (existingSession.payment_status === "paid") {
+        await confirmPaymentFromSession(existingSession);
+        throw ApiError.conflict("This appointment has already been paid.");
+      }
+      if (existingSession.status === "complete") {
+        throw ApiError.conflict(
+          "Your payment is still processing. Please wait a moment and try again."
+        );
+      }
+
+      const sessionMatchesCharge =
+        existingSession.amount_total === charge.amount &&
+        String(existingSession.currency ?? "").toLowerCase() === charge.currency;
+      const sessionIsOpen =
+        existingSession.status === "open" && Boolean(existingSession.url);
+
+      if (sessionIsOpen && sessionMatchesCharge && existingSession.url) {
+        await Payment.updateOne(
+          { _id: payment._id, status: "pending" },
+          {
+            $set: {
+              amount: fee,
+              provider: "stripe",
+              chargeAmount: charge.amount,
+              chargeCurrency: charge.currency,
+            },
+          }
+        );
+        return { gatewayUrl: existingSession.url };
+      }
+
+      if (sessionIsOpen) {
+        await expireStripeCheckoutSession(existingSession.id).catch(() => {});
+      }
+    }
+  }
+
   const patient = appointment.patientId as unknown as LeanRecord;
+  const doctor = appointment.doctorId as unknown as LeanRecord;
+
   try {
-    const session = await createSslcommerzSession({
-      amount: fee,
+    const session = await createStripeCheckoutSession({
+      paymentId,
+      appointmentId: String(appointment._id),
       transactionId: payment.transactionId,
       bookingRef: payment.bookingRef,
-      appointmentId: String(appointment._id),
-      customer: {
-        name: (patient?.name as string) || "Vonmed Patient",
-        email: (patient?.email as string) || "patient@vonmed.example",
-        phone: (patient?.phone as string) || "01700000000",
-        address: (patient?.location as string) || "Dhaka",
-        city: (patient?.location as string) || "Dhaka",
-      },
+      amountBdt: fee,
+      doctorName: (doctor?.name as string) || "Specialist",
+      customerEmail: (patient?.email as string) || undefined,
     });
+
+    await Payment.updateOne(
+      { _id: payment._id, status: "pending" },
+      {
+        $set: {
+          amount: fee,
+          provider: "stripe",
+          chargeAmount: session.charge.amount,
+          chargeCurrency: session.charge.currency,
+          stripeSessionId: session.sessionId,
+        },
+        $unset: { valId: "", stripePaymentIntentId: "" },
+      }
+    );
+
     return { gatewayUrl: session.gatewayUrl };
-  } catch {
+  } catch (error) {
+    if (error instanceof ApiError) throw error;
     // Mark only this attempt failed; the appointment and slot remain reserved.
     await Payment.updateOne(
       { _id: payment._id, status: "pending" },
@@ -233,103 +263,105 @@ export async function initPayment(patientId: string, input: InitPaymentInput) {
   }
 }
 
-/** Mark a still-pending payment as failed (browser `fail` callback). */
-export async function failPendingPayment(tranId: string) {
-  const payment = await Payment.findOne({ transactionId: tranId })
-    .select("_id appointmentId status")
-    .lean();
-  if (!payment) return { appointmentId: undefined as string | undefined };
-  if (payment.status === "pending") {
-    await Payment.updateOne(
-      { _id: payment._id, status: "pending" },
-      { $set: { status: "failed" } }
-    );
-  }
-  return { appointmentId: String(payment.appointmentId) };
-}
-
-/** Mark a still-pending payment as cancelled (browser `cancel` callback). */
-export async function cancelPendingPayment(tranId: string) {
-  const payment = await Payment.findOne({ transactionId: tranId })
-    .select("_id appointmentId status")
-    .lean();
-  if (!payment) return { appointmentId: undefined as string | undefined };
-  if (payment.status === "pending") {
-    await Payment.updateOne(
-      { _id: payment._id, status: "pending" },
-      { $set: { status: "cancelled" } }
-    );
-  }
-  return { appointmentId: String(payment.appointmentId) };
-}
-
 export type ConfirmPaymentOutcome =
   | "paid"
   | "already-paid"
   | "not-found"
   | "invalid"
+  | "pending"
   | "gateway-error";
 
 export interface ConfirmPaymentResult {
   outcome: ConfirmPaymentOutcome;
   appointmentId?: string;
-  tranId: string;
+  tranId?: string;
+}
+
+async function findPaymentForSession(session: Stripe.Checkout.Session) {
+  const metadata = session.metadata ?? {};
+
+  if (metadata.paymentId && isValidObjectId(metadata.paymentId)) {
+    const payment = await Payment.findById(metadata.paymentId).lean();
+    if (payment) return payment;
+  }
+  const bySessionId = await Payment.findOne({ stripeSessionId: session.id }).lean();
+  if (bySessionId) return bySessionId;
+
+  if (session.client_reference_id) {
+    const byReference = await Payment.findOne({
+      transactionId: session.client_reference_id,
+    }).lean();
+    if (byReference) return byReference;
+  }
+  if (metadata.transactionId) {
+    return Payment.findOne({ transactionId: metadata.transactionId }).lean();
+  }
+  return null;
 }
 
 /**
- * Validate an SSLCommerz `success` / `ipn` callback server-to-server.
+ * Validate a Stripe Checkout Session server-to-server and apply the paid /
+ * confirmed transition idempotently.
  *
- * Never trusts browser-supplied amount or status: the transaction must exist
- * in our database, SSLCommerz's validator must report VALID/VALIDATED for the
- * same `tran_id`, and the validated amount/currency must match our record.
- * Paid state updates are idempotent across concurrent/duplicate callbacks.
+ * Never trusts browser-supplied amount or status: the payment must exist in
+ * our database, the Session metadata must point at the same payment,
+ * appointment and transaction, `payment_status` must be `paid`, and the
+ * charged amount/currency must match the values stored when the Session was
+ * created. Duplicate webhook/confirm calls are safe.
  */
-export async function confirmPaymentFromGateway(
-  tranId: string,
-  valId?: string
+export async function confirmPaymentFromSession(
+  session: Stripe.Checkout.Session
 ): Promise<ConfirmPaymentResult> {
-  const payment = await Payment.findOne({ transactionId: tranId }).lean();
+  const payment = await findPaymentForSession(session);
   if (!payment) {
-    return { outcome: "not-found", tranId };
+    return { outcome: "not-found" };
   }
 
   const appointmentId = String(payment.appointmentId);
+  const tranId = payment.transactionId;
+
   if (payment.status === "paid") {
     return { outcome: "already-paid", appointmentId, tranId };
   }
-  if (!valId) {
+  if (payment.provider !== "stripe") {
     return { outcome: "invalid", appointmentId, tranId };
   }
 
-  let validation: Record<string, unknown>;
-  try {
-    validation = await validateSslcommerzTransaction(valId);
-  } catch {
-    return { outcome: "gateway-error", appointmentId, tranId };
+  const metadata = session.metadata ?? {};
+  const metadataMatches =
+    metadata.paymentId === String(payment._id) &&
+    metadata.appointmentId === appointmentId &&
+    metadata.transactionId === payment.transactionId &&
+    session.client_reference_id === payment.transactionId;
+  if (!metadataMatches) {
+    return { outcome: "invalid", appointmentId, tranId };
   }
 
-  const status = String(validation.status ?? "").toUpperCase();
-  const validatedTranId = String(validation.tran_id ?? "");
-  const validatedAmount = Number(validation.amount);
-  const validatedCurrency = String(validation.currency ?? "").toUpperCase();
+  if (session.status !== "complete" || session.payment_status !== "paid") {
+    return { outcome: "pending", appointmentId, tranId };
+  }
 
-  const isValidStatus = status === "VALID" || status === "VALIDATED";
-  const matchesTranId = validatedTranId === payment.transactionId;
-  const matchesAmount =
-    Number.isFinite(validatedAmount) &&
-    Math.abs(validatedAmount - payment.amount) < 0.01;
-  const matchesCurrency = validatedCurrency === "BDT";
+  const expectedAmount = Number(payment.chargeAmount);
+  const expectedCurrency = String(payment.chargeCurrency ?? "").toLowerCase();
+  const sessionAmount = Number(session.amount_total);
+  const sessionCurrency = String(session.currency ?? "").toLowerCase();
 
-  if (!isValidStatus || !matchesTranId || !matchesAmount || !matchesCurrency) {
+  if (
+    !Number.isFinite(expectedAmount) ||
+    expectedAmount <= 0 ||
+    !expectedCurrency ||
+    sessionAmount !== expectedAmount ||
+    sessionCurrency !== expectedCurrency
+  ) {
     return { outcome: "invalid", appointmentId, tranId };
   }
 
   const paidAt = new Date();
-  const gatewayResponse = cleanGatewayResponse(validation);
-  const storedValId = String(validation.val_id ?? valId);
+  const gatewayResponse = cleanStripeSession(session);
+  const paymentIntentId = getStripePaymentIntentId(session);
 
-  await runInTransaction(async (session?: ClientSession) => {
-    const options = session ? { session } : {};
+  await runInTransaction(async (txSession?: ClientSession) => {
+    const options = txSession ? { session: txSession } : {};
 
     // Idempotent transition: only flips a non-paid record.
     await Payment.updateOne(
@@ -337,7 +369,8 @@ export async function confirmPaymentFromGateway(
       {
         $set: {
           status: "paid",
-          valId: storedValId,
+          stripeSessionId: session.id,
+          ...(paymentIntentId ? { stripePaymentIntentId: paymentIntentId } : {}),
           paidAt,
           gatewayResponse,
         },
@@ -346,7 +379,7 @@ export async function confirmPaymentFromGateway(
     );
 
     const bind = <T extends { session(s: ClientSession | null): T }>(query: T): T =>
-      session ? query.session(session) : query;
+      txSession ? query.session(txSession) : query;
 
     const appointment = await bind(
       Appointment.findById(payment.appointmentId).select("status")
@@ -385,11 +418,70 @@ export async function confirmPaymentFromGateway(
   return { outcome: "paid", appointmentId, tranId };
 }
 
-export const paymentRedirectUrls = {
-  success: (appointmentId: string | undefined, tranId: string) =>
-    buildFrontendUrl("/payments/success", { appointmentId, tran_id: tranId }),
-  fail: (appointmentId: string | undefined, tranId: string) =>
-    buildFrontendUrl("/payments/fail", { appointmentId, tran_id: tranId }),
-  cancel: (appointmentId: string | undefined, tranId: string) =>
-    buildFrontendUrl("/payments/cancel", { appointmentId, tran_id: tranId }),
-};
+/**
+ * Sync-confirm endpoint used by the success page right after Stripe redirects
+ * back, closing the race window before the webhook is delivered.
+ */
+export async function confirmPaymentForPatient(
+  patientId: string,
+  sessionId: string
+): Promise<ConfirmPaymentResult> {
+  let session: Stripe.Checkout.Session;
+  try {
+    session = await retrieveStripeCheckoutSession(sessionId);
+  } catch {
+    return { outcome: "gateway-error" };
+  }
+
+  const payment = await findPaymentForSession(session);
+  if (!payment) {
+    return { outcome: "not-found" };
+  }
+  if (String(payment.patientId) !== String(patientId)) {
+    throw ApiError.forbidden();
+  }
+
+  return confirmPaymentFromSession(session);
+}
+
+/** Mark the pending attempt failed for an expired / async-failed Session. */
+export async function markStripeSessionFailed(
+  session: Stripe.Checkout.Session
+): Promise<void> {
+  const paymentId = session.metadata?.paymentId;
+  const payment =
+    paymentId && isValidObjectId(paymentId)
+      ? await Payment.findById(paymentId).select("_id stripeSessionId status").lean()
+      : await Payment.findOne({ stripeSessionId: session.id })
+          .select("_id stripeSessionId status")
+          .lean();
+
+  if (!payment || payment.status !== "pending") return;
+  // Ignore stale events from an older Session once a new one replaces it.
+  if (payment.stripeSessionId && payment.stripeSessionId !== session.id) return;
+
+  await Payment.updateOne(
+    { _id: payment._id, status: "pending" },
+    { $set: { status: "failed" } }
+  );
+}
+
+/** Handle verified Stripe webhook events (fulfilment side effects). */
+export async function handleStripeWebhookEvent(event: Stripe.Event): Promise<void> {
+  switch (event.type) {
+    case "checkout.session.completed":
+    case "checkout.session.async_payment_succeeded": {
+      const session = event.data.object as Stripe.Checkout.Session;
+      await confirmPaymentFromSession(session);
+      return;
+    }
+    case "checkout.session.async_payment_failed":
+    case "checkout.session.expired": {
+      const session = event.data.object as Stripe.Checkout.Session;
+      await markStripeSessionFailed(session);
+      return;
+    }
+    default:
+      return;
+  }
+}

@@ -35,6 +35,7 @@ export async function registerUser(input: RegisterInput): Promise<AuthResult> {
     password: input.password,
     role: input.role,
     provider: "credentials",
+    ...(input.image ? { image: input.image } : {}),
     ...(input.role === "operator" ? { doctorProfile: createDefaultDoctorProfile() } : {}),
   });
 

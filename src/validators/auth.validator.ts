@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { REGISTERABLE_ROLES } from "../types/domain";
-import { emailSchema, nameSchema, passwordSchema } from "./common";
+import { emailSchema, nameSchema, optionalUrlSchema, passwordSchema } from "./common";
 
 export const registerSchema = z.object({
   name: nameSchema,
@@ -9,6 +9,8 @@ export const registerSchema = z.object({
   role: z.enum(REGISTERABLE_ROLES, {
     errorMap: () => ({ message: "Role must be either user or operator." }),
   }).default("user"),
+  /** Optional ImgBB URL returned by POST /api/uploads/signup-avatar. */
+  image: optionalUrlSchema.optional(),
 });
 
 export const loginSchema = z.object({

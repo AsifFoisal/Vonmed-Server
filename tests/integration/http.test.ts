@@ -135,15 +135,54 @@ test("POST /api/ai/chat validates messages before any model or DB access", async
   assert.match(wrongLast.body.message, /last message must be from the user/i);
 });
 
-test("payment callback validation rejects payloads without tran_id", async () => {
-  const { status, body } = await jsonRequest("/api/payments/success", {
+test("Stripe webhook and payment confirm endpoints reject malformed requests", async () => {
+  const missingSignature = await jsonRequest("/api/payments/webhook", {
     method: "POST",
-    headers: { "Content-Type": "application/x-www-form-urlencoded" },
-    body: "val_id=123&amount=1500",
+    headers: { "Content-Type": "application/json" },
+    body: "{}",
   });
-  assert.equal(status, 400);
-  assert.equal(body.success, false);
-  assert.ok(body.errors.some((error: { path: string }) => error.path === "tran_id"));
+  assert.equal(missingSignature.status, 400);
+  assert.equal(missingSignature.body.success, false);
+
+  const invalidSignature = await jsonRequest("/api/payments/webhook", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "stripe-signature": "t=1,v1=invalid",
+    },
+    body: "{}",
+  });
+  assert.equal(invalidSignature.status, 400);
+  assert.equal(invalidSignature.body.success, false);
+
+  const missingSession = await jsonRequest("/api/payments/confirm", {
+    method: "POST",
+  });
+  assert.equal(missingSession.status, 401);
+  assert.equal(missingSession.body.success, false);
+});
+
+test("public signup avatar endpoint validates image uploads without auth", async () => {
+  const missing = await jsonRequest("/api/uploads/signup-avatar", { method: "POST" });
+  assert.equal(missing.status, 400);
+  assert.equal(missing.body.success, false);
+
+  const form = new FormData();
+  form.append(
+    "image",
+    new Blob(["not really an image"], { type: "image/png" }),
+    "bad.png"
+  );
+  const invalid = await jsonRequest("/api/uploads/signup-avatar", {
+    method: "POST",
+    body: form,
+  });
+  assert.equal(invalid.status, 400);
+  assert.equal(invalid.body.success, false);
+  assert.match(invalid.body.message, /not a valid/i);
+
+  const authedMissing = await jsonRequest("/api/uploads", { method: "POST" });
+  assert.equal(authedMissing.status, 401);
 });
 
 test("malformed JSON and oversized bodies return clean 400/413 envelopes", async () => {
