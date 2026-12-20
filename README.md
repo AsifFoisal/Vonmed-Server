@@ -8,14 +8,15 @@ The server is a standalone Express + TypeScript + MongoDB repository. It contain
 
 ## Live deployment
 
-| Item | Status |
+| Item | Value |
 | --- | --- |
-| Live API base URL | **Pending** - not deployed yet |
-| Repository remote | None configured locally |
+| Live API base URL | `https://vonmed-server.vercel.app/api` (Vercel) |
+| Health check | `https://vonmed-server.vercel.app/api/health` |
+| Repository | [`AsifFoisal/Vonmed-Server`](https://github.com/AsifFoisal/Vonmed-Server) (`main` branch) |
+| Companion frontend | `https://vonmed.vercel.app` · [`AsifFoisal/Vonmed`](https://github.com/AsifFoisal/Vonmed) |
 | Local base URL | `http://localhost:5000/api` |
-| Health check | `GET /api/health` |
 
-This workspace has no Git remote, Render account/token or production credentials, so a public URL could not be created here. Follow [Deploying to Render](#deploying-to-render); once the first deploy completes, replace the **Pending** row above with the public base URL (ending in `/api`).
+The live API runs on Vercel with its production database on MongoDB Atlas. The same repo can also be deployed to Render using the steps under [Deploying to Render](#deploying-to-render). The Vercel deployment is configured with `FRONTEND_URL=https://vonmed.vercel.app` and `BACKEND_URL=https://vonmed-server.vercel.app` (no `/api`).
 
 ---
 
@@ -197,7 +198,7 @@ Without `--force`, the seed refuses to run when `NODE_ENV=production` and exits 
   - `in-progress` + `paid` consultation today with Dr. Kamrul Islam (attendance present)
   - `cancelled` future visit with Dr. Tanzila Akter (`cancelledByRole: "user"`, slot released back to `open`)
 - **Payments** with realistic `VM-YYYYMMDD-XXXX` booking references, unique transaction IDs and clean gateway snapshots for paid/pending/cancelled states.
-- **6 featured testimonials** and the **PlatformStats** singleton (`baseConsultations: 12480`, `baseSatisfaction: 98.4`).
+- **9 featured testimonials** and the **PlatformStats** singleton (`baseConsultations: 12480`, `baseSatisfaction: 98.4`).
 
 ### Idempotency and resets
 
@@ -232,7 +233,7 @@ Additional seeded accounts (same passwords as their role):
 
 ### Conventions
 
-- **Base URL:** `http://localhost:5000/api` locally; on Render `https://<service>.onrender.com/api`.
+- **Base URL:** `http://localhost:5000/api` locally; `https://vonmed-server.vercel.app/api` in production (Render deployments use `https://<service>.onrender.com/api`).
 - **Success envelope:** `{ "success": true, "data": ... }` (optional `"message"`). The client unwraps `.data`.
 - **Error envelope:** `{ "success": false, "message": "...", "errors"?: [{ "path": "...", "message": "..." }] }`.
 - **Auth:** `Authorization: Bearer <jwt>` (HS256, 7-day expiry). Tokens are never stored in cookies by this API.
@@ -424,7 +425,7 @@ The repo is Render-ready as a **Web Service**:
 
 Steps:
 
-1. Push this `server/` repository to GitHub/GitLab (no remote is configured yet).
+1. Push this `server/` directory to the [`AsifFoisal/Vonmed-Server`](https://github.com/AsifFoisal/Vonmed-Server) repository (or your own Git remote).
 2. In Render, choose **New -> Web Service**, connect the repository and set the root directory to `server`.
 3. Build command `npm install && npm run build`, start command `npm start`, health check `/api/health`. The server already listens on `0.0.0.0:$PORT` and trusts one proxy hop (`trust proxy: 1`) for client IPs.
 4. Add environment variables from the [Environment variables](#environment-variables) table. Required production notes:
@@ -442,7 +443,7 @@ Steps:
    ```
 
    `--force` is required because `NODE_ENV=production`; the demo transactional collections are reset before regeneration. The shell prints the seeded credentials.
-7. Update the [Live deployment](#live-deployment) table above with the public API base URL (`https://<your-service>.onrender.com/api`) and replace it in the client's `NEXT_PUBLIC_API_URL`.
+7. Set `NEXT_PUBLIC_API_URL` in the client deployment to the public API URL (`https://<your-service>.onrender.com/api`) and keep `FRONTEND_URL` in sync with the client origin.
 
 Notes: Render's free tier spins down when idle, so the first request may take several seconds; use a paid instance or keep-alive ping if that matters. Bundled PDFs live in `public/licenses/` and are served by the running server; no persistent disk is required.
 
@@ -463,7 +464,7 @@ The same `server/` folder also runs on Vercel as a single function using Vercel'
 
 Steps:
 
-1. Push `server/` to GitHub/GitLab and import the repository in Vercel with **Root Directory** set to `server`.
+1. Import the [`AsifFoisal/Vonmed-Server`](https://github.com/AsifFoisal/Vonmed-Server) repository in Vercel with **Root Directory** set to `server` (the production project is already deployed this way).
 2. Add the variables from the [Environment variables](#environment-variables) table in **Project Settings -> Environment Variables**:
    - `MONGODB_URI` -> MongoDB Atlas URI (allow Vercel egress, or `0.0.0.0/0`, in Atlas network access).
    - `BACKEND_URL` -> `https://<your-project>.vercel.app` (no `/api`, no trailing slash) so SSLCommerz callbacks and seeded licence URLs resolve publicly.
@@ -477,7 +478,7 @@ Steps:
    npm run seed -- --force
    ```
 
-5. Update the [Live deployment](#live-deployment) table with `https://<your-project>.vercel.app/api` and set it as `NEXT_PUBLIC_API_URL` in the client.
+5. Confirm the deployment is live at `https://vonmed-server.vercel.app/api/health` and that the client's `NEXT_PUBLIC_API_URL` points at `https://vonmed-server.vercel.app/api`. For a different Vercel project, substitute your own `https://<your-project>.vercel.app/api` in both places.
 
 How it works on Vercel:
 
@@ -489,22 +490,21 @@ How it works on Vercel:
 
 ## Client repository & contract
 
-- **Client app:** [`nexmed/`](../nexmed) - sibling Next.js App Router repo in this workspace; its public remote is also pending. Replace this relative link with the published client repository URL when available.
-- The client expects this API at `NEXT_PUBLIC_API_URL` (e.g. `http://localhost:5000/api`), unwraps the `{ success, data }` envelope and sends `Authorization: Bearer <token>` from `localStorage.vonmed_token`.
+- **Client app:** [`nexmed/`](../nexmed) - live at [`vonmed.vercel.app`](https://vonmed.vercel.app), source at [`AsifFoisal/Vonmed`](https://github.com/AsifFoisal/Vonmed).
+- The client expects this API at `NEXT_PUBLIC_API_URL` (live: `https://vonmed-server.vercel.app/api`; local: `http://localhost:5000/api`), unwraps the `{ success, data }` envelope and sends `Authorization: Bearer <token>` from `localStorage.vonmed_token`.
 - The client middleware independently verifies the same HS256 JWT with `JWT_SECRET`; keep the secret identical in both repos.
-- All request/response shapes implemented here are mirrored in `nexmed/src/types/api.ts`.
+- All request/response shapes implemented here are mirrored in `nexmed/src/types/vonmed.ts`.
 
 ---
 
-## Known frontend/UI mismatches
+## Client contract alignment
 
-The backend follows the written Vonmed API contract strictly; the completed client was not modified. Three UI behaviours therefore do not match the API and surface clean API errors:
+The companion client follows the backend contract strictly, including the operator appointment state machine:
 
-1. **`pending -> confirmed` step in the operator record sheet** - the client displays a next-step action to confirm a pending appointment, but no operator transition to `confirmed` exists in the contract. Allowed operator transitions are `confirmed -> in-progress`, `confirmed -> cancelled` and `in-progress -> completed`; anything else returns `409`. (Pending appointments become `confirmed` through payment via SSLCommerz.)
-2. **Attendance "Clear mark"** - the client sends `attendance: "unmarked"`, while the API only accepts `present` or `absent` (`400`). Attendance is never sent as `unmarked`.
-3. **Attendance on `pending` appointments** - the client permits attendance marking for any non-cancelled status, but the API accepts attendance only when the status is `confirmed`, `in-progress` or `completed` (otherwise `409`).
-
-No changes were made to `nexmed/` for these mismatches.
+- Operator status actions are exposed only for allowed transitions: `confirmed -> in-progress`, `confirmed -> cancelled` (with a required cancellation reason sent as `cancelReason`) and `in-progress -> completed`. Pending appointments become `confirmed` through payment.
+- Attendance (`present` / `absent`) is enabled only for `confirmed`, `in-progress` and `completed` appointments.
+- The prescription builder is available only for `in-progress` and `completed` consultations.
+- Post-auth `callbackUrl` handling is shared by login and register, with role-compatible path checks and dashboard fallback.
 
 ---
 
@@ -521,7 +521,9 @@ npm run build
 - `tests/unit/` covers validation schemas (auth, users, doctors, slots, appointments, AI, admin, payments, contact), Dhaka date/reference helpers, NoSQL sanitizer, serializers (no hash or gateway-field leakage) and the AI emergency pre-check and JSON parser.
 - `tests/integration/http.test.ts` boots the Express app and covers health, 404 envelope, CORS allowlist, Bearer auth rejection, Zod error envelopes, AI/callback validation, malformed/oversized body handling and bundled licence PDF serving.
 
-**Not executed in this workspace:** a live seed and end-to-end calls against MongoDB, Gemini, ImgBB, SSLCommerz sandbox and Google OAuth, because no `.env` credentials or running MongoDB instance were available here. Provide real values in `.env`, run `npm run seed`, and smoke-test the endpoints after deploying.
+**Live verification:** the production Atlas database was seeded with `npm run seed -- --force`, and the live deployment was smoke-tested at `https://vonmed-server.vercel.app/api` — `/health` returns `ok`, `/stats/public` returns live seeded counts (12 doctors, 6 departments, 6 patients), `/departments` and `/doctors/featured` respond with expected data, and CORS allows `https://vonmed.vercel.app`.
+
+**Not covered end-to-end:** third-party flows that depend on external credentials/availability — Google OAuth token exchange, Gemini AI replies, ImgBB uploads and the SSLCommerz hosted checkout callbacks — should be smoke-tested after configuring real credentials (the SSLCommerz gateway is currently unavailable, and the project plans to switch to Stripe).
 
 ---
 
