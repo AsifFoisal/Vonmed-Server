@@ -13,14 +13,22 @@ export interface IPayment {
   amount: number;
   currency: "BDT";
   provider: PaymentProvider;
-  /** Unique SSLCommerz `tran_id`. */
+  /** Unique Vonmed transaction reference (also Stripe `client_reference_id`). */
   transactionId: string;
   /** Unique Vonmed booking reference (e.g. VM-20260214-8F3K). */
   bookingRef: string;
-  /** SSLCommerz `val_id` stored after server-side validation. */
+  /** Stripe Checkout Session id (`cs_...`). */
+  stripeSessionId?: string;
+  /** Stripe PaymentIntent id (`pi_...`) stored after payment completes. */
+  stripePaymentIntentId?: string;
+  /** Amount in the smallest Stripe currency unit (cents for USD). */
+  chargeAmount?: number;
+  /** Lowercase Stripe presentment currency (e.g. `usd`). */
+  chargeCurrency?: string;
+  /** Legacy SSLCommerz `val_id` kept for historical records only. */
   valId?: string;
   status: PaymentStatus;
-  /** Cleaned, whitelisted gateway validation payload — never raw secrets. */
+  /** Cleaned, whitelisted gateway payload — never raw secrets. */
   gatewayResponse?: Record<string, unknown>;
   paidAt?: Date;
   createdAt: Date;
@@ -34,9 +42,13 @@ const paymentSchema = new Schema<IPayment>(
     doctorId: { type: Schema.Types.ObjectId, ref: "User", required: true, index: true },
     amount: { type: Number, required: true, min: 1 },
     currency: { type: String, enum: ["BDT"], default: "BDT" },
-    provider: { type: String, enum: PAYMENT_PROVIDERS, default: "sslcommerz" },
+    provider: { type: String, enum: PAYMENT_PROVIDERS, default: "stripe" },
     transactionId: { type: String, required: true, unique: true, trim: true },
     bookingRef: { type: String, required: true, unique: true, trim: true },
+    stripeSessionId: { type: String, trim: true, sparse: true },
+    stripePaymentIntentId: { type: String, trim: true, sparse: true },
+    chargeAmount: { type: Number, min: 1 },
+    chargeCurrency: { type: String, trim: true, lowercase: true },
     valId: { type: String, trim: true },
     status: { type: String, enum: PAYMENT_STATUSES, default: "pending", index: true },
     gatewayResponse: { type: Schema.Types.Mixed, default: undefined },

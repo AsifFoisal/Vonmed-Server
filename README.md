@@ -1,6 +1,6 @@
 # Vonmed REST API
 
-Backend service for **Vonmed**, a Bangladesh-focused telehealth and specialist booking platform. It powers the companion Next.js client with BMDC-verified doctor discovery, slot-based appointment booking, SSLCommerz payments, AI triage chat, PDF invoices/prescriptions, operator practice tools and an admin console API.
+Backend service for **Vonmed**, a Bangladesh-focused telehealth and specialist booking platform. It powers the companion Next.js client with BMDC-verified doctor discovery, slot-based appointment booking, Stripe Checkout payments, AI triage chat, PDF invoices/prescriptions, operator practice tools and an admin console API.
 
 The server is a standalone Express + TypeScript + MongoDB repository. It contains **API code only** (no frontend pages), returns the fixed Vonmed API v1.0 envelope, keeps all secrets and business rules server-side and gets its demo content exclusively from `npm run seed`.
 
@@ -31,7 +31,7 @@ The live API runs on Vercel with its production database on MongoDB Atlas. The s
 | Validation | Zod + custom `validate(schema)` middleware |
 | Auth | JWT (HS256, 7-day default) + `bcryptjs` (12 rounds) + `google-auth-library` |
 | Security | `helmet`, `cors` allowlist, `express-rate-limit`, local NoSQL-injection sanitizer |
-| Payments | SSLCommerz hosted checkout (sandbox by default) via `axios` |
+| Payments | Stripe-hosted Checkout (`stripe` Node SDK, Checkout Sessions + webhook + sync confirm) |
 | AI | Google Gemini via `@google/genai` (JSON output, 30 s timeout) |
 | Uploads | `multer` 2.x memory storage + server-side ImgBB upload |
 | PDFs | `pdfkit` (invoices and prescriptions, generated in memory) |
@@ -63,7 +63,7 @@ server/
 |   |-- middlewares/          # auth, requireRole, validate, errorHandler, notFound,
 |   |                         # rateLimits, sanitize
 |   |-- controllers/          # Thin HTTP handlers
-|   |-- services/             # Business logic, serializers, SSLCommerz, Gemini, PDF, ImgBB
+|   |-- services/             # Business logic, serializers, Stripe, Gemini, PDF, ImgBB
 |   |-- routes/               # Express routers (wiring only)
 |   |-- types/                # Domain constants, messages, auth/request types
 |   `-- utils/                # ApiError, asyncHandler, sendResponse, dates, ids, pagination
@@ -82,7 +82,7 @@ Controllers stay thin; validation lives in `validators/`, rules in `services/`, 
 
 - Node.js **20+** and npm
 - MongoDB 7+/8 (local `mongod` or a MongoDB Atlas connection string)
-- Credentials for Google OAuth Web Client, Google Gemini, ImgBB and SSLCommerz sandbox (see [Environment variables](#environment-variables))
+- Credentials for Google OAuth Web Client, Google Gemini, ImgBB and Stripe test keys (see [Environment variables](#environment-variables))
 
 ### 1. Install dependencies
 
@@ -154,14 +154,14 @@ All variables are read and validated once on boot by `src/config/env.ts`. Missin
 | `JWT_SECRET` | **Yes** | - | HS256 signing secret. Use a long random value and configure the **exact same** secret in the Next.js client middleware. |
 | `JWT_EXPIRES_IN` | No | `7d` | JWT lifetime (7-day expiry contract). |
 | `FRONTEND_URL` | No | `http://localhost:3000` | Comma-separated list of allowed CORS/redirect origins (no paths, no trailing slash). The first origin is used for payment/result redirects. |
-| `BACKEND_URL` | No | `http://localhost:5000` | Public base URL of this API (no `/api`). Used to build SSLCommerz callback URLs and seeded licence document URLs (`${BACKEND_URL}/licenses/...`). |
+| `BACKEND_URL` | No | `http://localhost:5000` | Public base URL of this API (no `/api`). Used to build seeded licence document URLs (`${BACKEND_URL}/licenses/...`). |
 | `GOOGLE_CLIENT_ID` | **Yes** | - | Google OAuth Web Client ID; verified as the ID-token audience. |
 | `GEMINI_API_KEY` | **Yes** | - | Server-side Gemini API key for `POST /api/ai/chat`. Never returned to clients. |
 | `GEMINI_MODEL` | No | `gemini-2.0-flash` | Gemini model name. |
-| `IMGBB_API_KEY` | **Yes** | - | Server-side ImgBB API key for `POST /api/uploads`. |
-| `SSLCZ_STORE_ID` | No | - | SSLCommerz store ID. Online payments remain unavailable until both SSLCommerz credentials are configured. |
-| `SSLCZ_STORE_PASSWORD` | No | - | SSLCommerz store password (server-only; never logged or serialized). |
-| `SSLCZ_IS_SANDBOX` | No | `true` | `true` uses `https://sandbox.sslcommerz.com`; `false` uses `https://securepay.sslcommerz.com`. |
+| `IMGBB_API_KEY` | **Yes** | - | Server-side ImgBB API key for `POST /api/uploads` and `POST /api/uploads/signup-avatar`. |
+| `STRIPE_SECRET_KEY` | No | - | Stripe secret API key (`sk_test_...` or `sk_live_...`). Online payments remain unavailable (`503`) until configured. Server-only; never logged or serialized. |
+| `STRIPE_WEBHOOK_SECRET` | No | - | Stripe webhook signing secret (`whsec_...`) used to verify `POST /api/payments/webhook` signatures. Without it the webhook returns `503`; the success page sync-confirm still works. |
+| `STRIPE_BDT_PER_USD` | No | `120` | BDT per 1 USD used to convert consultation fees for Stripe (Stripe does not support BDT). Tune to your live exchange rate. |
 | `ADMIN_NAME` | No | `Vonmed Admin` | Display name for the seeded admin account. |
 | `ADMIN_EMAIL` | No | `admin@vonmed.com` | Login email for the seeded admin account. |
 | `ADMIN_PASSWORD` | No | `Admin@1234` | Password for the seeded admin account (seed only). |
@@ -249,7 +249,7 @@ Additional seeded accounts (same passwords as their role):
 | --- | --- | --- |
 | **Challenge 1** - Operator practice analytics | `GET /api/analytics/operator` | Self-scoped MongoDB aggregation pipelines (`$match`, `$group`, `$project`, `$dateFromString`) for summary, monthly revenue, live ratings and latest 5 paid payments. |
 | **Challenge 2** - Conflict-free appointment booking | `POST /api/appointments` (with `/api/slots` management) | Atomic `open -> booked` slot claim with transaction support and standalone fallback; `409` on double-booking; fee/doctor/date derived server-side; slot overlap checks for operators. |
-| **Challenge 3** - SSLCommerz payment flow | `POST /api/payments/init`, `POST /api/payments/success` / `/fail` / `/cancel` / `/ipn` | Hosted checkout session from server-side fee; callbacks validated server-to-server via SSLCommerz validator (status, `tran_id`, amount, currency) before idempotent paid/confirmed transitions. |
+| **Challenge 3** - Stripe payment flow | `POST /api/payments/init`, `POST /api/payments/confirm`, `POST /api/payments/webhook` | Stripe-hosted Checkout Session created from the server-side fee with metadata; signature-verified webhook and authenticated sync-confirm validate payment status, metadata, amount and currency before idempotent paid/confirmed transitions. |
 | **Challenge 4** - Doctor search & discovery | `GET /api/doctors` (plus `/api/doctors/featured`, `/api/doctors/:id`, `/api/doctors/:id/slots`) | Compound `$and` filtering (search, department slug, location, fee range, verified badge), whitelisted sort keys (`rating`, `fee_asc`, `fee_desc`, `experience`) and pagination. |
 
 ### Public endpoints
@@ -291,6 +291,7 @@ Additional seeded accounts (same passwords as their role):
 | `PATCH` | `/api/users/me` | Authenticated | Update name, phone, bio, location, avatar URL and (for operators) doctor profile fields. |
 | `PATCH` | `/api/users/me/password` | Authenticated | Verify `currentPassword`, set `newPassword`. |
 | `POST` | `/api/uploads` | Authenticated | Multipart `image` (JPG/PNG/WebP <= 5 MB, magic-byte checked) uploaded to ImgBB; returns `{ url, thumb? }` (`201`). |
+| `POST` | `/api/uploads/signup-avatar` | Public (rate limited: 20/15 min/IP) | Sign-up profile photo upload to ImgBB with the same validation; returns `{ url, thumb? }` (`201`). The returned URL is submitted as the optional `image` field of `POST /api/auth/register`. |
 
 ### Patient endpoints
 
@@ -305,8 +306,9 @@ Additional seeded accounts (same passwords as their role):
 | `POST` | `/api/saved-doctors` | `user` | Save an approved, visible doctor (`doctorId`); duplicate or invalid doctor -> `409`. |
 | `DELETE` | `/api/saved-doctors/:doctorId` | `user` | Remove a saved doctor. |
 | `GET` | `/api/payments/mine` | `user` | Own payment attempts/history. |
-| `POST` | `/api/payments/init` | `user` (owner) | **Challenge 3** - create/refresh the pending payment for an unpaid appointment and return `{ gatewayUrl }`. |
-| `POST` | `/api/payments/success` \| `/fail` \| `/cancel` \| `/ipn` | SSLCommerz callbacks | Server-validated gateway callbacks (form-encoded, require `tran_id`). `success`/`ipn` validate through SSLCommerz before marking paid. |
+| `POST` | `/api/payments/init` | `user` (owner) | **Challenge 3** - create/refresh the pending payment for an unpaid appointment and return `{ gatewayUrl }` (Stripe-hosted Checkout URL). |
+| `POST` | `/api/payments/confirm` | `user` (owner) | Sync-confirm a Stripe Checkout Session after redirect (`{ sessionId }`); retrieves the Session from Stripe, verifies it and returns `{ outcome, appointmentId, tranId }`. |
+| `POST` | `/api/payments/webhook` | Stripe signature | Stripe server-to-server notification (raw JSON body, verified with `STRIPE_WEBHOOK_SECRET`). Fulfils `checkout.session.completed` / `async_payment_succeeded`; marks pending attempts failed on `async_payment_failed` / `expired`. |
 | `GET` | `/api/appointments/:id/invoice` | Owner / doctor / admin | Download PDF invoice (unpaid attempts carry a watermark). |
 | `GET` | `/api/appointments/:id/prescription.pdf` | Owner / doctor / admin | Download prescription PDF once issued; signed `"Digitally issued via Vonmed"`. |
 
@@ -397,17 +399,19 @@ Response data:
 }
 ```
 
-**Challenge 3 - SSLCommerz payments** - `POST /api/payments/init` (patient owner only) rejects non-payable appointments (`409`), creates a unique transaction/booking reference, calls SSLCommerz's hosted checkout API with the server-side fee/currency, and returns `{ gatewayUrl }`. Browser and IPN callbacks are never trusted on face value: `success`/`ipn` look up the transaction by `tran_id`, call SSLCommerz's validation API and require `VALID`/`VALIDATED`, matching `tran_id`, amount (tolerance < 0.01) and `BDT` currency before atomically marking the payment paid and appointing `confirmed`. Invalid callbacks redirect to the failure page or return a plain-text rejection on IPN. Only a whitelisted subset of gateway fields is stored; store credentials and raw gateway responses are never returned by any API.
+**Challenge 3 - Stripe payments** - `POST /api/payments/init` (patient owner only) rejects non-payable appointments (`409`), creates a unique transaction/booking reference, converts the server-side BDT fee to USD and creates a Stripe-hosted Checkout Session (`mode: "payment"`, `price_data` line item, `client_reference_id` + metadata carrying the payment/appointment/transaction ids, pre-filled customer email), returning `{ gatewayUrl }`. Neither the browser redirect nor webhook events are trusted on face value: `confirmPaymentFromSession` looks up the Payment by metadata/session/transaction, requires `status === "complete"` and `payment_status === "paid"`, matching metadata, and matching `amount_total` / `currency` against the stored charge before running the idempotent transaction that marks the payment paid and appoints `confirmed`. `POST /api/payments/confirm` lets the success page sync-confirm after the redirect (owner-only); `POST /api/payments/webhook` verifies the raw request with the Stripe signature and handles completion, async success/failure and expiry. Only a whitelisted subset of Session fields is stored in `gatewayResponse`; secret keys, webhook secrets and raw payloads are never returned by any API.
 
 ---
 
-## SSLCommerz sandbox note
+## Stripe Checkout notes
 
-- `SSLCZ_IS_SANDBOX=true` (default) targets `https://sandbox.sslcommerz.com`; set it to `false` only when switching to live store credentials.
-- Create a sandbox store at the SSLCommerz sandbox merchant panel and put its Store ID / Password in `SSLCZ_STORE_ID` and `SSLCZ_STORE_PASSWORD`.
-- `BACKEND_URL` must be a publicly reachable HTTPS URL on Render so SSLCommerz can reach `POST /api/payments/success`, `/fail`, `/cancel` and `/ipn`. `FRONTEND_URL` drives where the browser is redirected afterwards (`/payments/success`, `/payments/fail`, `/payments/cancel`).
-- Use SSLCommerz's sandbox test cards from their documentation; no real money moves in sandbox mode.
-- Failed/cancelled browser attempts mark only the pending payment attempt; the held slot stays reserved for the appointment until explicitly cancelled by the patient or operator.
+- Add your Stripe **secret key** (`sk_test_...` or `sk_live_...`) to the server `.env` as `STRIPE_SECRET_KEY`. Payments return `503` until it is configured. The **publishable key** (`pk_test_...` / `pk_live_...`) belongs in the Next.js client's `.env.local` as `NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY`.
+- Stripe does not support BDT as a presentment currency, so consultation fees (stored in BDT) are converted to USD `price_data` at `STRIPE_BDT_PER_USD` (default `120`; floored at Stripe's $0.50 minimum). The charged amount/currency are stored on the Payment (`chargeAmount`, `chargeCurrency`) and verified against the Session before marking paid.
+- `FRONTEND_URL` drives browser redirects: success goes to `${FRONTEND_URL}/payments/success?appointmentId=...&session_id={CHECKOUT_SESSION_ID}`, cancel to `${FRONTEND_URL}/payments/cancel?appointmentId=...`.
+- Configure a Stripe webhook endpoint pointing to `POST ${BACKEND_URL}/api/payments/webhook` (for example `https://<your-api-origin>/api/payments/webhook`) and subscribe to `checkout.session.completed`, `checkout.session.async_payment_succeeded`, `checkout.session.async_payment_failed` and `checkout.session.expired`; put the signing secret in `STRIPE_WEBHOOK_SECRET`. Locally: `stripe listen --forward-to localhost:5000/api/payments/webhook`.
+- The success page also calls the authenticated `POST /api/payments/confirm` sync-confirm route, so payment status updates immediately after redirect even if the webhook is delayed or not configured.
+- Test the hosted page with Stripe test cards: `4242 4242 4242 4242` (succeeds), `4000 0025 0000 3155` (3DS), `4000 0000 0000 9995` (declined).
+- Failed/cancelled/expired attempts mark only the pending payment attempt; the held slot stays reserved for the appointment until explicitly cancelled by the patient or operator.
 
 ---
 
@@ -433,8 +437,8 @@ Steps:
    - `MONGODB_URI` -> MongoDB Atlas URI; allow Render egress (or `0.0.0.0/0`) in Atlas network access.
    - `JWT_SECRET` -> long random secret, identical to the value configured in the Next.js client.
    - `FRONTEND_URL` -> deployed client origin(s), comma-separated, no trailing slash. Add localhost as an extra entry only if you need local frontend access to the deployed API.
-   - `BACKEND_URL` -> `https://<your-service>.onrender.com` (no `/api`, no trailing slash) **before** seeding, so seeded licence PDF URLs and payment callbacks resolve publicly.
-   - `SSLCZ_IS_SANDBOX=true` plus sandbox store credentials; add the Gemini, ImgBB and Google client credentials.
+   - `BACKEND_URL` -> `https://<your-service>.onrender.com` (no `/api`, no trailing slash) **before** seeding, so seeded licence PDF URLs resolve publicly.
+   - `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET` (and optional `STRIPE_BDT_PER_USD`); add the Gemini, ImgBB and Google client credentials.
 5. Deploy, confirm `GET https://<your-service>.onrender.com/api/health` returns `{ "success": true, "data": { "status": "ok", ... } }`.
 6. Open the Render Shell and run the seed once against the production database:
 
@@ -467,9 +471,9 @@ Steps:
 1. Import the [`AsifFoisal/Vonmed-Server`](https://github.com/AsifFoisal/Vonmed-Server) repository in Vercel with **Root Directory** set to `server` (the production project is already deployed this way).
 2. Add the variables from the [Environment variables](#environment-variables) table in **Project Settings -> Environment Variables**:
    - `MONGODB_URI` -> MongoDB Atlas URI (allow Vercel egress, or `0.0.0.0/0`, in Atlas network access).
-   - `BACKEND_URL` -> `https://<your-project>.vercel.app` (no `/api`, no trailing slash) so SSLCommerz callbacks and seeded licence URLs resolve publicly.
+   - `BACKEND_URL` -> `https://<your-project>.vercel.app` (no `/api`, no trailing slash) so seeded licence URLs resolve publicly.
    - `FRONTEND_URL` -> deployed client origin(s), comma-separated, no trailing slash.
-   - `JWT_SECRET` (same value as the Next.js client), `GOOGLE_CLIENT_ID`, `GEMINI_API_KEY`, `IMGBB_API_KEY` and the SSLCommerz sandbox credentials.
+   - `JWT_SECRET` (same value as the Next.js client), `GOOGLE_CLIENT_ID`, `GEMINI_API_KEY`, `IMGBB_API_KEY`, `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET` and optional `STRIPE_BDT_PER_USD`.
    - Do **not** add `NODE_ENV` manually; Vercel provides it at runtime and setting it in the dashboard can make `npm install` skip the devDependencies required by `tsc`.
 3. Deploy and confirm `GET https://<your-project>.vercel.app/api/health` returns `{ "success": true, "data": { "status": "ok", ... } }`.
 4. Seed the production database from your machine (Vercel has no shell). Point `MONGODB_URI` at Atlas, allow your IP in Atlas network access, then run:
@@ -519,11 +523,11 @@ npm run build
 ```
 
 - `tests/unit/` covers validation schemas (auth, users, doctors, slots, appointments, AI, admin, payments, contact), Dhaka date/reference helpers, NoSQL sanitizer, serializers (no hash or gateway-field leakage) and the AI emergency pre-check and JSON parser.
-- `tests/integration/http.test.ts` boots the Express app and covers health, 404 envelope, CORS allowlist, Bearer auth rejection, Zod error envelopes, AI/callback validation, malformed/oversized body handling and bundled licence PDF serving.
+- `tests/integration/http.test.ts` boots the Express app and covers health, 404 envelope, CORS allowlist, Bearer auth rejection, Zod error envelopes, AI/payment validation, Stripe webhook signature rejection, malformed/oversized body handling and bundled licence PDF serving.
 
 **Live verification:** the production Atlas database was seeded with `npm run seed -- --force`, and the live deployment was smoke-tested at `https://vonmed-server.vercel.app/api` — `/health` returns `ok`, `/stats/public` returns live seeded counts (12 doctors, 6 departments, 6 patients), `/departments` and `/doctors/featured` respond with expected data, and CORS allows `https://vonmed.vercel.app`.
 
-**Not covered end-to-end:** third-party flows that depend on external credentials/availability — Google OAuth token exchange, Gemini AI replies, ImgBB uploads and the SSLCommerz hosted checkout callbacks — should be smoke-tested after configuring real credentials (the SSLCommerz gateway is currently unavailable, and the project plans to switch to Stripe).
+**Not covered end-to-end:** third-party flows that depend on external credentials/availability — Google OAuth token exchange, Gemini AI replies, ImgBB uploads and Stripe hosted Checkout + webhooks — should be smoke-tested after configuring real Stripe test credentials.
 
 ---
 

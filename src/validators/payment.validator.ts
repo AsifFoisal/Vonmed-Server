@@ -5,26 +5,18 @@ export const initPaymentSchema = z.object({
   appointmentId: objectIdSchema("appointment id"),
 });
 
-/**
- * SSLCommerz POSTs application/x-www-form-urlencoded payloads with many
- * gateway-specific fields. We validate the fields we rely on and pass through
- * the rest (still sanitized by the global input sanitizer) for validation calls.
- */
-export const paymentCallbackSchema = z
-  .object({
-    tran_id: z
-      .string({ required_error: "Missing transaction reference." })
-      .trim()
-      .min(1, "Missing transaction reference.")
-      .max(200),
-    val_id: z.string().trim().max(300).optional(),
-    amount: z.string().trim().max(40).optional(),
-    currency: z.string().trim().max(10).optional(),
-    status: z.string().trim().max(60).optional(),
-    value_a: z.string().trim().max(100).optional(),
-    value_b: z.string().trim().max(100).optional(),
-  })
-  .passthrough();
+/** Client sync-confirm after Stripe redirects back to the success page. */
+export const confirmPaymentSchema = z.object({
+  sessionId: z
+    .string({
+      required_error: "Missing checkout session reference.",
+      invalid_type_error: "Missing checkout session reference.",
+    })
+    .trim()
+    .min(1, "Missing checkout session reference.")
+    .max(300, "Invalid checkout session reference.")
+    .regex(/^cs_(?:test|live)_[A-Za-z0-9_]+$/, "Invalid checkout session reference."),
+});
 
 export const savedDoctorSchema = z.object({
   doctorId: objectIdSchema("doctor id"),
@@ -45,6 +37,6 @@ export const reviewSchema = z.object({
 });
 
 export type InitPaymentInput = z.infer<typeof initPaymentSchema>;
-export type PaymentCallbackInput = z.infer<typeof paymentCallbackSchema>;
+export type ConfirmPaymentInput = z.infer<typeof confirmPaymentSchema>;
 export type SavedDoctorInput = z.infer<typeof savedDoctorSchema>;
 export type ReviewInput = z.infer<typeof reviewSchema>;

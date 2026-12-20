@@ -52,6 +52,7 @@ import type {
   VerificationStatus,
 } from "../src/types/domain";
 import bcrypt from "bcryptjs";
+import { computeStripeCharge } from "../src/services/stripe.service";
 
 /* -------------------------------------------------------------------------- */
 /* Static demo definitions                                                    */
@@ -514,7 +515,7 @@ const TESTIMONIALS: ReadonlyArray<{
     patientName: "Md. Arifur Rahman",
     location: "Khulna",
     quote:
-      "After my knee injury, booking an orthopaedic consultation and paying through SSLCommerz was smooth and secure.",
+      "After my knee injury, booking an orthopaedic consultation and paying through Stripe Checkout was smooth and secure.",
     rating: 4,
     image: avatar("photo-1519085360753-af0119f7cbe7"),
   },
@@ -571,8 +572,8 @@ function buildBookingRef(date: string, seq: number): string {
   return `VM-${date.replace(/-/g, "")}-${code}`;
 }
 
-function buildValId(date: string, seq: number): string {
-  return `26${date.replace(/-/g, "").slice(2)}${String(seq).padStart(4, "0")}`;
+function buildStripeSessionId(date: string, seq: number): string {
+  return `cs_test_seed_${date.replace(/-/g, "")}_${String(seq).padStart(4, "0")}`;
 }
 
 const passwordHashes = new Map<string, string>();
@@ -1473,36 +1474,41 @@ async function createSeedPayment(input: {
     .slice(-6)
     .toUpperCase()}-${Math.floor(referenceMs / 1000)}`;
 
+  const charge = computeStripeCharge(input.amount);
   const payment: Record<string, unknown> = {
     appointmentId: input.appointmentId,
     patientId: input.patientId,
     doctorId: input.doctorId,
     amount: input.amount,
     currency: "BDT",
-    provider: "sslcommerz",
+    provider: "stripe",
     transactionId,
     bookingRef,
+    chargeAmount: charge.amount,
+    chargeCurrency: charge.currency,
     status: input.status,
   };
 
   if (input.status === "paid") {
     const paidAt = input.paidAt ?? new Date();
-    const valId = buildValId(input.date, seq);
-    payment.valId = valId;
+    const stripeSessionId = buildStripeSessionId(input.date, seq);
+    const paymentIntentId = `pi_3Seed${input.date.replace(/-/g, "")}${String(seq).padStart(4, "0")}`;
+    payment.stripeSessionId = stripeSessionId;
+    payment.stripePaymentIntentId = paymentIntentId;
     payment.paidAt = paidAt;
     payment.gatewayResponse = {
-      status: "VALID",
-      tran_id: transactionId,
-      val_id: valId,
-      amount: input.amount,
-      store_amount: Math.round(input.amount * 0.975 * 100) / 100,
-      currency: "BDT",
-      currency_type: "BDT",
-      currency_amount: input.amount,
-      bank_tran_id: `SEEDBK${input.date.replace(/-/g, "")}${String(seq).padStart(3, "0")}`,
-      card_type: "VISA-SAVINGS",
-      tran_date: paidAt.toISOString().slice(0, 19).replace("T", " "),
-      risk_level: "0",
+      session_id: stripeSessionId,
+      object: "checkout.session",
+      status: "complete",
+      payment_status: "paid",
+      amount_total: charge.amount,
+      amount_subtotal: charge.amount,
+      currency: charge.currency,
+      mode: "payment",
+      client_reference_id: transactionId,
+      payment_intent: paymentIntentId,
+      livemode: false,
+      created: Math.floor(paidAt.getTime() / 1000),
     };
   }
 

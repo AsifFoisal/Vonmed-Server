@@ -153,3 +153,9 @@ test("serializers never expose password hashes or internal gateway fields", asyn
   assert.equal("storepass" in payment, false);
   assert.equal(JSON.stringify(payment).includes("must-not-leak"), false);
 });
+
+test("Stripe charge converts BDT fees to USD cents with minimum floor", async () => {
+  const { computeStripeCharge } = await import("../../src/services/stripe.service");
+  assert.deepEqual(computeStripeCharge(1500), { currency: "usd", amount: 1250 });
+  assert.deepEqual(computeStripeCharge(10), { currency: "usd", amount: 50 });
+});

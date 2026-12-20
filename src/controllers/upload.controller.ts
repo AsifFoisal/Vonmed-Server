@@ -5,8 +5,9 @@ import { sendResponse } from "../utils/sendResponse";
 import { uploadImageToImgbb } from "../services/upload.service";
 
 /**
- * POST /api/uploads (multipart/form-data, field `image`)
- * Auth required. Accepts JPG/PNG/WebP up to 5 MB and returns an ImgBB URL.
+ * POST /api/uploads (authenticated) and POST /api/uploads/signup-avatar
+ * (public, rate-limited). Multipart/form-data, field `image`; accepts
+ * JPG/PNG/WebP up to 5 MB and returns an ImgBB URL.
  */
 export const uploadImage = asyncHandler(async (req: Request, res: Response) => {
   const file = req.file;

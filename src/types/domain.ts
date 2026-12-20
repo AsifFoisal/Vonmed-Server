@@ -50,7 +50,8 @@ export const PAYMENT_STATUSES = [
 ] as const;
 export type PaymentStatus = (typeof PAYMENT_STATUSES)[number];
 
-export const PAYMENT_PROVIDERS = ["sslcommerz"] as const;
+/** `sslcommerz` remains only for historical records created before Stripe. */
+export const PAYMENT_PROVIDERS = ["stripe", "sslcommerz"] as const;
 export type PaymentProvider = (typeof PAYMENT_PROVIDERS)[number];
 
 export const CONTACT_TICKET_STATUSES = ["new", "resolved"] as const;

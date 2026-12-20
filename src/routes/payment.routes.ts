@@ -5,22 +5,19 @@ import { sanitizeRouteParams } from "../middlewares/sanitize";
 import { validate } from "../middlewares/validate";
 import {
   getMyPayments,
-  paymentCancel,
-  paymentFail,
-  paymentIpn,
-  paymentSuccess,
+  postConfirmPayment,
   postInitPayment,
 } from "../controllers/payment.controller";
 import {
+  confirmPaymentSchema,
   initPaymentSchema,
-  paymentCallbackSchema,
 } from "../validators/payment.validator";
 
 const router = Router();
 
 router.use(sanitizeRouteParams);
 
-// Authenticated patient routes
+// Authenticated patient routes.
 router.get("/mine", auth, requireRole("user"), getMyPayments);
 router.post(
   "/init",
@@ -29,11 +26,15 @@ router.post(
   validate(initPaymentSchema),
   postInitPayment
 );
+router.post(
+  "/confirm",
+  auth,
+  requireRole("user"),
+  validate(confirmPaymentSchema),
+  postConfirmPayment
+);
 
-// SSLCommerz callbacks (validated server-to-server; never trusted directly)
-router.post("/success", validate(paymentCallbackSchema), paymentSuccess);
-router.post("/fail", validate(paymentCallbackSchema), paymentFail);
-router.post("/cancel", validate(paymentCallbackSchema), paymentCancel);
-router.post("/ipn", validate(paymentCallbackSchema), paymentIpn);
+// NOTE: POST /api/payments/webhook is mounted in app.ts with express.raw()
+// before the JSON body parser so the Stripe signature can be verified.
 
 export default router;

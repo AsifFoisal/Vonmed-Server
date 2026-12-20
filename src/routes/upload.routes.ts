@@ -1,6 +1,7 @@
 import { Router, type Request, type Response, type NextFunction } from "express";
 import multer from "multer";
 import { auth } from "../middlewares/auth";
+import { publicUploadRateLimiter } from "../middlewares/rateLimits";
 import { sanitizeRouteParams } from "../middlewares/sanitize";
 import { uploadImage } from "../controllers/upload.controller";
 import { MAX_UPLOAD_BYTES } from "../services/upload.service";
@@ -27,8 +28,13 @@ function singleImage(req: Request, res: Response, next: NextFunction): void {
 
 const router = Router();
 
-router.use(auth, sanitizeRouteParams);
+router.use(sanitizeRouteParams);
 
-router.post("/", singleImage, uploadImage);
+// Public, unauthenticated upload used by the sign-up form for the optional
+// profile photo. Rate-limited and validated the same way as authenticated uploads.
+router.post("/signup-avatar", publicUploadRateLimiter, singleImage, uploadImage);
+
+// Authenticated uploads (profile photo, licence document, etc.).
+router.post("/", auth, singleImage, uploadImage);
 
 export default router;

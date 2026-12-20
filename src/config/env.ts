@@ -73,12 +73,22 @@ const rawEnvSchema = z.object({
   GEMINI_API_KEY: z.string().trim().min(1, "is required"),
   GEMINI_MODEL: z.string().trim().min(1).default("gemini-2.0-flash"),
   IMGBB_API_KEY: z.string().trim().min(1, "is required"),
-  SSLCZ_STORE_ID: z.string().trim().default(""),
-  SSLCZ_STORE_PASSWORD: z.string().default(""),
-  SSLCZ_IS_SANDBOX: z
-    .enum(["true", "false"])
-    .default("true")
-    .transform((value) => value === "true"),
+  STRIPE_SECRET_KEY: z.string().trim().default(""),
+  STRIPE_WEBHOOK_SECRET: z.string().trim().default(""),
+  /**
+   * Stripe does not support BDT as a presentment currency, so consultation
+   * fees (stored in BDT) are converted to USD when creating Checkout Sessions.
+   * Default: 1 USD = 120 BDT. Tune this to your live exchange rate.
+   */
+  STRIPE_BDT_PER_USD: z.preprocess(
+    (value) =>
+      value === undefined ||
+      value === null ||
+      (typeof value === "string" && value.trim() === "")
+        ? undefined
+        : value,
+    z.coerce.number().positive().default(120)
+  ),
   ADMIN_NAME: z.string().trim().min(1).default("Vonmed Admin"),
   ADMIN_EMAIL: z.string().trim().toLowerCase().email().default("admin@vonmed.com"),
   ADMIN_PASSWORD: z.string().min(1).default("Admin@1234"),
@@ -113,12 +123,11 @@ export const env = {
   GEMINI_API_KEY: raw.GEMINI_API_KEY,
   GEMINI_MODEL: raw.GEMINI_MODEL,
   IMGBB_API_KEY: raw.IMGBB_API_KEY,
-  SSLCZ_STORE_ID: raw.SSLCZ_STORE_ID,
-  SSLCZ_STORE_PASSWORD: raw.SSLCZ_STORE_PASSWORD,
-  SSLCZ_CONFIGURED: Boolean(
-    raw.SSLCZ_STORE_ID && raw.SSLCZ_STORE_PASSWORD
-  ),
-  SSLCZ_IS_SANDBOX: raw.SSLCZ_IS_SANDBOX,
+  STRIPE_SECRET_KEY: raw.STRIPE_SECRET_KEY,
+  STRIPE_WEBHOOK_SECRET: raw.STRIPE_WEBHOOK_SECRET,
+  STRIPE_CONFIGURED: Boolean(raw.STRIPE_SECRET_KEY),
+  STRIPE_WEBHOOK_CONFIGURED: Boolean(raw.STRIPE_WEBHOOK_SECRET),
+  STRIPE_BDT_PER_USD: raw.STRIPE_BDT_PER_USD,
   ADMIN_NAME: raw.ADMIN_NAME,
   ADMIN_EMAIL: raw.ADMIN_EMAIL,
   ADMIN_PASSWORD: raw.ADMIN_PASSWORD,

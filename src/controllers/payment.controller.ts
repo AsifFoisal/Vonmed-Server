@@ -1,18 +1,18 @@
 import type { Request, Response } from "express";
+import { env } from "../config/env";
 import { asyncHandler } from "../utils/asyncHandler";
 import { getAuthUser } from "../utils/authUser";
 import { sendResponse } from "../utils/sendResponse";
 import {
-  cancelPendingPayment,
-  confirmPaymentFromGateway,
-  failPendingPayment,
+  confirmPaymentForPatient,
+  handleStripeWebhookEvent,
   initPayment,
   listMyPayments,
-  paymentRedirectUrls,
 } from "../services/payment.service";
+import { constructStripeWebhookEvent } from "../services/stripe.service";
 import type {
+  ConfirmPaymentInput,
   InitPaymentInput,
-  PaymentCallbackInput,
 } from "../validators/payment.validator";
 
 export const getMyPayments = asyncHandler(async (req: Request, res: Response) => {
@@ -27,52 +27,53 @@ export const postInitPayment = asyncHandler(async (req: Request, res: Response) 
   return sendResponse(res, 200, result, "Payment session created.");
 });
 
-/* -------------------------------------------------------------------------- */
-/* SSLCommerz browser / IPN callbacks (unauthenticated, form-encoded posts)   */
-/* -------------------------------------------------------------------------- */
-
-/** POST /api/payments/success — validate server-side, then redirect to UI. */
-export const paymentSuccess = asyncHandler(async (req: Request, res: Response) => {
-  const { tran_id, val_id } = req.body as PaymentCallbackInput;
-  const result = await confirmPaymentFromGateway(tran_id, val_id);
-
-  if (result.outcome === "paid" || result.outcome === "already-paid") {
-    res.redirect(303, paymentRedirectUrls.success(result.appointmentId, tran_id));
-    return;
-  }
-  res.redirect(303, paymentRedirectUrls.fail(result.appointmentId, tran_id));
+/** POST /api/payments/confirm — sync-verify a Stripe Session after redirect. */
+export const postConfirmPayment = asyncHandler(async (req: Request, res: Response) => {
+  const user = getAuthUser(req);
+  const { sessionId } = req.body as ConfirmPaymentInput;
+  const result = await confirmPaymentForPatient(String(user._id), sessionId);
+  return sendResponse(res, 200, result, "Payment status checked.");
 });
 
-/** POST /api/payments/ipn — server-to-server notification; plain "OK" on success. */
-export const paymentIpn = asyncHandler(async (req: Request, res: Response) => {
-  const { tran_id, val_id } = req.body as PaymentCallbackInput;
-  const result = await confirmPaymentFromGateway(tran_id, val_id);
-
-  if (result.outcome === "paid" || result.outcome === "already-paid") {
-    res.status(200).type("text/plain").send("OK");
+/**
+ * POST /api/payments/webhook — Stripe server-to-server notification.
+ * Mounted with express.raw() before the JSON parser so the signature can be
+ * verified against the exact request bytes. Always returns 2xx for handled
+ * events so Stripe does not retry successful deliveries.
+ */
+export const paymentWebhook = asyncHandler(async (req: Request, res: Response) => {
+  if (!env.STRIPE_CONFIGURED || !env.STRIPE_WEBHOOK_CONFIGURED) {
+    res.status(503).json({
+      success: false,
+      message: "Stripe webhook is not configured.",
+    });
     return;
   }
-  if (result.outcome === "gateway-error") {
-    res.status(502).type("text/plain").send("Gateway validation unavailable");
+
+  const signatureHeader = req.headers["stripe-signature"];
+  const signature = Array.isArray(signatureHeader)
+    ? signatureHeader[0]
+    : signatureHeader;
+
+  if (!signature || !Buffer.isBuffer(req.body)) {
+    res.status(400).json({
+      success: false,
+      message: "Missing Stripe signature or raw request body.",
+    });
     return;
   }
-  if (result.outcome === "not-found") {
-    res.status(400).type("text/plain").send("Unknown transaction");
+
+  let event;
+  try {
+    event = constructStripeWebhookEvent(req.body, signature);
+  } catch {
+    res.status(400).json({
+      success: false,
+      message: "Invalid Stripe webhook signature.",
+    });
     return;
   }
-  res.status(400).type("text/plain").send("Invalid transaction");
-});
 
-/** POST /api/payments/fail — mark pending attempt failed; booking stays reserved. */
-export const paymentFail = asyncHandler(async (req: Request, res: Response) => {
-  const { tran_id } = req.body as PaymentCallbackInput;
-  const result = await failPendingPayment(tran_id);
-  res.redirect(303, paymentRedirectUrls.fail(result.appointmentId, tran_id));
-});
-
-/** POST /api/payments/cancel — mark pending attempt cancelled; redirect to UI. */
-export const paymentCancel = asyncHandler(async (req: Request, res: Response) => {
-  const { tran_id } = req.body as PaymentCallbackInput;
-  const result = await cancelPendingPayment(tran_id);
-  res.redirect(303, paymentRedirectUrls.cancel(result.appointmentId, tran_id));
+  await handleStripeWebhookEvent(event);
+  res.status(200).json({ received: true });
 });

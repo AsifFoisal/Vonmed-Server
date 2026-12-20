@@ -46,3 +46,13 @@ export const aiRateLimiter = rateLimit({
   skip: skipInTest,
   handler: tooManyRequests,
 });
+
+/** Public signup avatar uploads: 20 requests / 15 minutes / IP. */
+export const publicUploadRateLimiter = rateLimit({
+  windowMs: FIFTEEN_MINUTES,
+  limit: 20,
+  standardHeaders: "draft-7",
+  legacyHeaders: false,
+  skip: skipInTest,
+  handler: tooManyRequests,
+});
