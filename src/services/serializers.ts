@@ -137,6 +137,11 @@ export function serializeAdminDoctor(doc: AnyRecord): AnyRecord {
       licenseDocumentUrl: str(profile.licenseDocumentUrl),
       licenseNumber: str(profile.licenseNumber),
       verificationFeedback: str(profile.verificationFeedback),
+      department: serializeDepartmentRef(profile.department),
+      verifiedBadge: Boolean(profile.verifiedBadge),
+      fee: num(profile.fee),
+      experienceYears: num(profile.experienceYears),
+      clinicName: str(profile.clinicName),
     },
   };
 }

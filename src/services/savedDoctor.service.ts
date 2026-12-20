@@ -53,7 +53,9 @@ export async function addSavedDoctor(userId: string, input: SavedDoctorInput) {
     ...PUBLIC_DOCTOR_MATCH,
   }).lean();
   if (!doctor) {
-    throw ApiError.notFound("Doctor not found.");
+    // Per the API contract a doctor that is not a visible, approved specialist
+    // is treated as an invalid save target (409 conflict, not 404).
+    throw ApiError.conflict("This doctor is not available to save.");
   }
 
   const existing = await SavedDoctor.exists({

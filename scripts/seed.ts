@@ -9,7 +9,7 @@
  *   realistic portraits, 3 pending doctor applications, the demo patient and
  *   4 supporting patients.
  * - Regenerates demo transactional data (slots, 24 completed/active
- *   appointments, payments, reviews) and 8 testimonials with patient avatars
+ *   appointments, payments, reviews) and 6 testimonials with patient avatars
  *   so re-running yields the same demo state.
  * - Recomputes doctor ratingAvg/ratingCount from seeded reviews.
  * - Requires `--force` in production because demo transactional tables are
@@ -525,22 +525,6 @@ const TESTIMONIALS: ReadonlyArray<{
       "As a busy teacher, the online general medicine consultation saved me a whole day. Genuinely helpful and easy to use.",
     rating: 5,
     image: avatar("photo-1531123897727-8f129e1688ce"),
-  },
-  {
-    patientName: "Shamima Nasrin",
-    location: "Mirpur, Dhaka",
-    quote:
-      "I booked an online consultation for my mother's diabetes review. The doctor went through her reports, adjusted the medicine and sent the prescription to my account within minutes.",
-    rating: 5,
-    image: avatar("photo-1573496359142-b8d87734a5a2"),
-  },
-  {
-    patientName: "Jahid Hasan",
-    location: "Bogura, Rajshahi",
-    quote:
-      "I needed an urgent orthopaedic opinion after a cycling injury. A slot was available the same afternoon and the doctor explained my X-ray clearly.",
-    rating: 4,
-    image: avatar("photo-1500648767791-00dcc994a43e"),
   },
 ];
 

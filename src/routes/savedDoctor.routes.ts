@@ -1,5 +1,6 @@
 import { Router } from "express";
 import { auth } from "../middlewares/auth";
+import { requireRole } from "../middlewares/requireRole";
 import { sanitizeRouteParams } from "../middlewares/sanitize";
 import { validate } from "../middlewares/validate";
 import {
@@ -12,8 +13,8 @@ import { doctorIdParamSchema } from "../validators/common";
 
 const router = Router();
 
-// Available to any signed-in account; the list is always scoped to req.user.
-router.use(auth, sanitizeRouteParams);
+// Saved-specialists endpoints are patient-only (role: "user").
+router.use(auth, requireRole("user"), sanitizeRouteParams);
 
 router.get("/", getSavedDoctors);
 router.post("/", validate(savedDoctorSchema), postSavedDoctor);

@@ -22,7 +22,7 @@ export async function getPublicStats() {
     await Promise.all([
       getPlatformStats(),
       User.countDocuments(PUBLIC_DOCTOR_MATCH),
-      User.countDocuments({ role: "user", isSuspended: false }),
+      User.countDocuments({ role: "user" }),
       Appointment.countDocuments({ status: "completed" }),
       User.distinct("location", PUBLIC_DOCTOR_MATCH),
       Department.countDocuments({ isActive: true }),

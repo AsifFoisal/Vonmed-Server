@@ -1,5 +1,4 @@
 import {
-  ACTIVE_APPOINTMENT_STATUS_LIST,
   Appointment,
   Payment,
   Review,
@@ -276,9 +275,11 @@ interface RoleRow {
  * Platform-wide admin analytics.
  *
  * Aggregation pipelines (`$match`, `$group`, `$project`, `$lookup`) compute:
- * - summary KPIs across payments, users and appointments
+ * - summary KPIs across payments, users and appointments (approved doctors
+ *   and confirmed/in-progress active appointments)
  * - revenue by month from paid payments
- * - top departments by joining appointments → doctor → department
+ * - top departments by grouping completed appointments per doctor, joining
+ *   appointment → doctor → department and regrouping by department
  * - role breakdown across user accounts
  */
 export async function getAdminAnalytics(): Promise<AdminAnalyticsResult> {
@@ -309,7 +310,23 @@ export async function getAdminAnalytics(): Promise<AdminAnalyticsResult> {
             $sum: { $cond: [{ $eq: ["$role", "user"] }, 1, 0] },
           },
           totalDoctors: {
-            $sum: { $cond: [{ $eq: ["$role", "operator"] }, 1, 0] },
+            $sum: {
+              $cond: [
+                {
+                  $and: [
+                    { $eq: ["$role", "operator"] },
+                    {
+                      $eq: [
+                        "$doctorProfile.verificationStatus",
+                        "approved",
+                      ],
+                    },
+                  ],
+                },
+                1,
+                0,
+              ],
+            },
           },
           pendingVerifications: {
             $sum: {
@@ -338,7 +355,7 @@ export async function getAdminAnalytics(): Promise<AdminAnalyticsResult> {
       },
     ]),
     Appointment.aggregate<ActiveAppointmentsRow>([
-      { $match: { status: { $in: [...ACTIVE_APPOINTMENT_STATUS_LIST] } } },
+      { $match: { status: { $in: ["confirmed", "in-progress"] } } },
       { $group: { _id: null, activeAppointments: { $sum: 1 } } },
       { $project: { _id: 0, activeAppointments: 1 } },
     ]),
@@ -365,10 +382,22 @@ export async function getAdminAnalytics(): Promise<AdminAnalyticsResult> {
       { $project: { _id: 0, month: "$_id", revenue: 1 } },
     ]),
     Appointment.aggregate<DepartmentRow>([
+      { $match: { status: "completed" } },
+      {
+        $group: {
+          _id: "$doctorId",
+          appointments: { $sum: 1 },
+          revenue: {
+            $sum: {
+              $cond: [{ $eq: ["$paymentStatus", "paid"] }, "$fee", 0],
+            },
+          },
+        },
+      },
       {
         $lookup: {
           from: "users",
-          localField: "doctorId",
+          localField: "_id",
           foreignField: "_id",
           as: "doctor",
         },
@@ -387,12 +416,8 @@ export async function getAdminAnalytics(): Promise<AdminAnalyticsResult> {
         $group: {
           _id: "$department._id",
           name: { $first: "$department.name" },
-          appointments: { $sum: 1 },
-          revenue: {
-            $sum: {
-              $cond: [{ $eq: ["$paymentStatus", "paid"] }, "$fee", 0],
-            },
-          },
+          appointments: { $sum: "$appointments" },
+          revenue: { $sum: "$revenue" },
         },
       },
       { $sort: { appointments: -1, revenue: -1, name: 1 } },

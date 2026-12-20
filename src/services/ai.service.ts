@@ -232,6 +232,7 @@ async function askGemini(
     config: {
       systemInstruction: buildSystemPrompt(departments),
       temperature: 0.4,
+      maxOutputTokens: 1024,
       responseMimeType: "application/json",
       abortSignal: AbortSignal.timeout(GEMINI_TIMEOUT_MS),
     },

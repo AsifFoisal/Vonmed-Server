@@ -198,7 +198,7 @@ Without `--force`, the seed refuses to run when `NODE_ENV=production` and exits 
   - `in-progress` + `paid` consultation today with Dr. Kamrul Islam (attendance present)
   - `cancelled` future visit with Dr. Tanzila Akter (`cancelledByRole: "user"`, slot released back to `open`)
 - **Payments** with realistic `VM-YYYYMMDD-XXXX` booking references, unique transaction IDs and clean gateway snapshots for paid/pending/cancelled states.
-- **9 featured testimonials** and the **PlatformStats** singleton (`baseConsultations: 12480`, `baseSatisfaction: 98.4`).
+- **6 featured testimonials** and the **PlatformStats** singleton (`baseConsultations: 12480`, `baseSatisfaction: 98.4`).
 
 ### Idempotency and resets
 
@@ -301,9 +301,9 @@ Additional seeded accounts (same passwords as their role):
 | `GET` | `/api/appointments/:id` | Owner / doctor / admin | Appointment detail with doctor, patient, payment and prescription. Operators and admins also get up to 5 earlier appointments for the same patient in `patientHistory`. |
 | `PATCH` | `/api/appointments/:id/cancel` | `user` (owner) | Cancel an own **pending** appointment (`reason` optional, max 300 chars); non-pending -> `409`. A future slot is released back to `open` and pending payment attempts are voided. |
 | `POST` | `/api/reviews` | `user` (owner) | Review a completed consultation once (`appointmentId`, whole `rating` 1-5, `comment`); recomputes doctor rating. Duplicate -> `409` `"You have already reviewed this consultation."` |
-| `GET` | `/api/saved-doctors` | Authenticated | Saved doctors for the current account. |
-| `POST` | `/api/saved-doctors` | Authenticated | Save a doctor (`doctorId`). |
-| `DELETE` | `/api/saved-doctors/:doctorId` | Authenticated | Remove a saved doctor. |
+| `GET` | `/api/saved-doctors` | `user` | Saved doctors for the current patient. |
+| `POST` | `/api/saved-doctors` | `user` | Save an approved, visible doctor (`doctorId`); duplicate or invalid doctor -> `409`. |
+| `DELETE` | `/api/saved-doctors/:doctorId` | `user` | Remove a saved doctor. |
 | `GET` | `/api/payments/mine` | `user` | Own payment attempts/history. |
 | `POST` | `/api/payments/init` | `user` (owner) | **Challenge 3** - create/refresh the pending payment for an unpaid appointment and return `{ gatewayUrl }`. |
 | `POST` | `/api/payments/success` \| `/fail` \| `/cancel` \| `/ipn` | SSLCommerz callbacks | Server-validated gateway callbacks (form-encoded, require `tran_id`). `success`/`ipn` validate through SSLCommerz before marking paid. |
@@ -351,7 +351,7 @@ Every route below requires `Authorization: Bearer <admin jwt>`.
 
 | Method | Path | Access | Description |
 | --- | --- | --- | --- |
-| `GET` | `/api/analytics/admin` | `admin` | Platform analytics: `summary`, `revenueByMonth`, top 6 `topDepartments`, `roleBreakdown`. |
+| `GET` | `/api/analytics/admin` | `admin` | Platform analytics: `summary` (approved doctors, confirmed + in-progress active appointments), `revenueByMonth`, top 6 `topDepartments` (completed consultations), `roleBreakdown`. |
 | `GET` | `/api/admin/doctors` | `admin` | Doctor applications/profiles by `status` (`pending` default, `approved`, `rejected`), `search`, pagination. |
 | `PATCH` | `/api/admin/doctors/:id/verify` | `admin` | Approve or reject an operator's verification (`status`, optional `feedback`). Rejection requires `feedback` and clears the verified badge; approval clears previous feedback. Non-operator IDs -> `404`. |
 | `PATCH` | `/api/admin/doctors/:id/badge` | `admin` | Toggle the verified badge (`verifiedBadge`) for approved doctors only; other statuses -> `409`. |
@@ -380,7 +380,7 @@ Every route below requires `Authorization: Bearer <admin jwt>`.
 
 - 1-12 messages, each `role` is `user` or `assistant`, each `content` 1-2000 characters, and the **last** message must be from the `user`.
 - Active departments (name, slug, short description) are injected into a server-side system prompt; the client cannot override instructions.
-- Gemini is called with JSON output mode, temperature `0.4` and a hard 30-second timeout. The expected strict JSON shape is `{ "reply": string, "departmentSlugs": string[], "urgency": "low" | "medium" | "high" }`, parsed defensively (fences/prose stripped, reply capped at 180 words).
+- Gemini is called with JSON output mode, temperature `0.4`, a 1024-token output cap and a hard 30-second timeout. The expected strict JSON shape is `{ "reply": string, "departmentSlugs": string[], "urgency": "low" | "medium" | "high" }`, parsed defensively (fences/prose stripped, reply capped at 180 words).
 - A deterministic **emergency pre-check** (chest pain/cardiac, stroke/seizure, breathing difficulty/severe bleeding/unconscious/overdose/suicidal/anaphylaxis) bypasses the model entirely and returns the 999 escalation reply with `urgency: "high"`.
 - Department slugs resolve to active departments (falling back to General Medicine); up to 4 approved, verified-badge doctors matching those departments are returned sorted by rating.
 - Model errors/timeouts/invalid output return a safe fallback reply (`200`, `urgency: "low"`, General Medicine). `503` is reserved for total service failure.
