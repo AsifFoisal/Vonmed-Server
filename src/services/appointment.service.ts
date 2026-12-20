@@ -142,8 +142,7 @@ export async function bookAppointment(
     ? serializeAppointment(populated.doc, populated.payment)
     : serializeAppointment(created.toObject() as unknown as LeanRecord, null);
 
-  // `_id` at the root keeps id extraction compatible with every client.
-  return { appointment, _id: String(created._id) };
+  return { appointment };
 }
 
 function listSortFor(status: AppointmentListQuery["status"]): Record<string, SortOrder> {

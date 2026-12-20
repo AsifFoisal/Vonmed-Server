@@ -297,14 +297,14 @@ Additional seeded accounts (same passwords as their role):
 
 | Method | Path | Access | Description |
 | --- | --- | --- | --- |
-| `POST` | `/api/appointments` | `user` | **Challenge 2** - book an open, future slot (`slotId`, optional `symptoms`); doctor, fee, date and mode are derived from the slot, never the client. |
+| `POST` | `/api/appointments` | `user` | **Challenge 2** - book an open, future slot (`slotId`, optional `symptoms`); doctor, fee, date and mode are derived from the slot, never the client. Returns `{ appointment }`. |
 | `GET` | `/api/appointments/mine` | `user` | Own appointments; filter by `status` (`pending`, `confirmed`, `in-progress`, `completed`, `cancelled`, `upcoming`), `date`, paginated. |
 | `GET` | `/api/appointments/:id` | Owner / doctor / admin | Appointment detail with doctor, patient, payment and prescription. Operators and admins also get up to 5 earlier appointments for the same patient in `patientHistory`. |
 | `PATCH` | `/api/appointments/:id/cancel` | `user` (owner) | Cancel an own **pending** appointment (`reason` optional, max 300 chars); non-pending -> `409`. A future slot is released back to `open` and pending payment attempts are voided. |
-| `POST` | `/api/reviews` | `user` (owner) | Review a completed consultation once (`appointmentId`, whole `rating` 1-5, `comment`); recomputes doctor rating. Duplicate -> `409` `"You have already reviewed this consultation."` |
+| `POST` | `/api/reviews` | `user` (owner) | Review a completed consultation once (`appointmentId`, whole `rating` 1-5, `comment`); recomputes doctor rating and returns `{ review }`. Duplicate -> `409` `"You have already reviewed this consultation."` |
 | `GET` | `/api/saved-doctors` | `user` | Saved doctors for the current patient. |
-| `POST` | `/api/saved-doctors` | `user` | Save an approved, visible doctor (`doctorId`); duplicate or invalid doctor -> `409`. |
-| `DELETE` | `/api/saved-doctors/:doctorId` | `user` | Remove a saved doctor. |
+| `POST` | `/api/saved-doctors` | `user` | Save an approved, visible doctor (`doctorId`) and return `{ saved: true }`; duplicate or invalid doctor -> `409`. |
+| `DELETE` | `/api/saved-doctors/:doctorId` | `user` | Remove a saved doctor and return `{ saved: false }`. |
 | `GET` | `/api/payments/mine` | `user` | Own payment attempts/history. |
 | `POST` | `/api/payments/init` | `user` (owner) | **Challenge 3** - create/refresh the pending payment for an unpaid appointment and return `{ gatewayUrl }` (Stripe-hosted Checkout URL). |
 | `POST` | `/api/payments/confirm` | `user` (owner) | Sync-confirm a Stripe Checkout Session after redirect (`{ sessionId }`); retrieves the Session from Stripe, verifies it and returns `{ outcome, appointmentId, tranId }`. |
@@ -321,7 +321,7 @@ Additional seeded accounts (same passwords as their role):
 | `POST` | `/api/slots` | `operator` | Create a slot (`date`, `startTime`, `endTime`, `fee`, `mode`); doctor identity is taken from the token. |
 | `GET` | `/api/slots/mine` | `operator` | Own slots with optional `from` / `to` date range. |
 | `PATCH` | `/api/slots/:id` | `operator` (owner) | Edit an **open** slot (non-open -> `409`); merged timing, overlap and ownership checks apply. |
-| `DELETE` | `/api/slots/:id` | `operator` (owner) | Delete an own slot unless an active appointment (`pending`, `confirmed` or `in-progress`) still references it (`409`). |
+| `DELETE` | `/api/slots/:id` | `operator` (owner) | Delete an own slot unless an active appointment (`pending`, `confirmed` or `in-progress`) still references it (`409`); returns `{ message }`. |
 | `GET` | `/api/appointments/operator` | `operator` | Own patient queue with optional `date`, `status`, pagination. |
 | `PATCH` | `/api/appointments/:id/status` | `operator` (owner); `admin` cancel override | Strict state machine: `confirmed -> in-progress`, `confirmed -> cancelled`, `in-progress -> completed`. Body `{ status, cancelReason?, reason? }` (`reason` accepted as an alias). Admin may only cancel an active (`pending`, `confirmed` or `in-progress`) appointment, recorded as `cancelledByRole: "admin"`. Illegal transitions return `409`; cancellations release future slots and void pending payments. |
 | `PATCH` | `/api/appointments/:id/attendance` | `operator` (owner) | Mark `present` or `absent`; allowed only for `confirmed`, `in-progress` or `completed` appointments (`409` otherwise). |

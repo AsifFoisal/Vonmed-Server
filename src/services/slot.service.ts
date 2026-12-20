@@ -209,7 +209,7 @@ export async function deleteSlot(slotId: string, doctorId: string) {
     throw ApiError.notFound("Slot not found.");
   }
 
-  return serializeSlot(deleted as unknown as LeanSlot);
+  return { message: "Consultation slot deleted." };
 }
 
 export { slotIdOf };

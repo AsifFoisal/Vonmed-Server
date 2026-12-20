@@ -78,11 +78,7 @@ export async function addSavedDoctor(userId: string, input: SavedDoctorInput) {
     throw error;
   }
 
-  const populated = await User.findById(input.doctorId)
-    .populate(DOCTOR_DEPARTMENT_POPULATE)
-    .lean();
-
-  return { doctor: serializeDoctorCard(populated as unknown as LeanRecord) };
+  return { saved: true } as const;
 }
 
 /** Remove a doctor from the caller's saved list. */
@@ -96,5 +92,5 @@ export async function removeSavedDoctor(userId: string, doctorId: string) {
     throw ApiError.notFound("This doctor is not in your saved list.");
   }
 
-  return { doctorId: String(doctorId) };
+  return { saved: false } as const;
 }

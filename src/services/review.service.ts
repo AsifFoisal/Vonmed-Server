@@ -87,6 +87,5 @@ export async function createReview(patientId: string, input: ReviewInput) {
 
   return {
     review: serializeReview(populated as unknown as LeanRecord),
-    doctor: { _id: String(appointment.doctorId), ratingAvg, ratingCount },
   };
 }

@@ -38,6 +38,6 @@ export const patchSlot = asyncHandler(async (req: Request, res: Response) => {
 
 export const removeSlot = asyncHandler(async (req: Request, res: Response) => {
   const user = getAuthUser(req);
-  const slot = await deleteSlot(String(req.params.id), String(user._id));
-  return sendResponse(res, 200, { slot }, "Consultation slot deleted.");
+  const result = await deleteSlot(String(req.params.id), String(user._id));
+  return sendResponse(res, 200, result, "Consultation slot deleted.");
 });
