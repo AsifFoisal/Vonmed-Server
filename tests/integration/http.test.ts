@@ -207,10 +207,16 @@ test("malformed JSON and oversized bodies return clean 400/413 envelopes", async
   assert.match(oversized.body.message, /too large/i);
 });
 
-test("bundled sample licence PDFs are served for seeded doctor profiles", async () => {
-  const response = await fetch(`${baseUrl}/licenses/sample-license-1.pdf`);
+test("bundled sample licence images and PDFs are served for seeded doctor profiles", async () => {
+  const response = await fetch(`${baseUrl}/licenses/sample-license-1.png`);
   assert.equal(response.status, 200);
-  assert.match(response.headers.get("content-type") ?? "", /application\/pdf/);
+  assert.match(response.headers.get("content-type") ?? "", /image\/png/);
   const bytes = Buffer.from(await response.arrayBuffer());
-  assert.equal(bytes.subarray(0, 4).toString("utf8"), "%PDF");
+  assert.equal(bytes.subarray(0, 8).toString("hex"), "89504e470d0a1a0a");
+
+  const pdf = await fetch(`${baseUrl}/licenses/sample-license-1.pdf`);
+  assert.equal(pdf.status, 200);
+  assert.match(pdf.headers.get("content-type") ?? "", /application\/pdf/);
+  const pdfBytes = Buffer.from(await pdf.arrayBuffer());
+  assert.equal(pdfBytes.subarray(0, 4).toString("utf8"), "%PDF");
 });
