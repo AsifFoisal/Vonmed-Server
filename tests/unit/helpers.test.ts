@@ -159,3 +159,51 @@ test("Stripe charge converts BDT fees to USD cents with minimum floor", async ()
   assert.deepEqual(computeStripeCharge(1500), { currency: "usd", amount: 1250 });
   assert.deepEqual(computeStripeCharge(10), { currency: "usd", amount: 50 });
 });
+
+test("Stripe revenue summary converts paid USD charges to BDT, nets refunds and groups by month", async () => {
+  const { summarizeStripeCharges } = await import("../../src/services/stripe.service");
+  const charge = (overrides: Record<string, unknown>) => ({
+    paid: true,
+    status: "succeeded",
+    currency: "usd",
+    amount: 1000,
+    amount_refunded: 0,
+    created: Date.UTC(2026, 11, 20, 12, 0) / 1000,
+    ...overrides,
+  });
+
+  const summary = summarizeStripeCharges([
+    charge({ amount: 1250, created: Date.UTC(2026, 11, 20, 13, 10) / 1000 }), // 1500 BDT
+    charge({ amount: 1000, created: Date.UTC(2026, 11, 20, 12, 1) / 1000 }), // 1200 BDT
+    charge({ amount: 667, created: Date.UTC(2026, 10, 15, 8, 0) / 1000 }), // 800.4 -> 800 BDT
+    charge({
+      amount: 1500,
+      amount_refunded: 500,
+      created: Date.UTC(2026, 9, 2, 8, 0) / 1000,
+    }), // net $10 -> 1200 BDT
+    charge({ paid: false }),
+    charge({ status: "failed" }),
+    charge({ currency: "eur" }),
+    charge({ amount: 100, amount_refunded: 100 }),
+  ] as unknown as Parameters<typeof summarizeStripeCharges>[0]);
+
+  assert.equal(summary.totalRevenue, 1500 + 1200 + 800 + 1200);
+  assert.equal(summary.chargeCount, 4);
+  assert.deepEqual(summary.revenueByMonth, [
+    { month: "2026-10", revenue: 1200 },
+    { month: "2026-11", revenue: 800 },
+    { month: "2026-12", revenue: 2700 },
+  ]);
+});
+
+test("Stripe revenue summary is empty when there are no qualifying charges", async () => {
+  const { summarizeStripeCharges } = await import("../../src/services/stripe.service");
+  const summary = summarizeStripeCharges(
+    [] as unknown as Parameters<typeof summarizeStripeCharges>[0]
+  );
+  assert.deepEqual(summary, {
+    totalRevenue: 0,
+    revenueByMonth: [],
+    chargeCount: 0,
+  });
+});

@@ -353,7 +353,7 @@ Every route below requires `Authorization: Bearer <admin jwt>`.
 
 | Method | Path | Access | Description |
 | --- | --- | --- | --- |
-| `GET` | `/api/analytics/admin` | `admin` | Platform analytics: `summary` (approved doctors, confirmed + in-progress active appointments), `revenueByMonth`, top 6 `topDepartments` (completed consultations), `roleBreakdown`. |
+| `GET` | `/api/analytics/admin` | `admin` | Platform analytics: `summary` (approved doctors, confirmed + in-progress active appointments), `revenueByMonth`, top 6 `topDepartments` (completed consultations), `roleBreakdown`. `summary.totalRevenue` and `revenueByMonth` come from live Stripe charges (see [Stripe Checkout notes](#stripe-checkout-notes)). |
 | `GET` | `/api/admin/doctors` | `admin` | Doctor applications/profiles by `status` (`pending` default, `approved`, `rejected`), `search`, pagination. |
 | `PATCH` | `/api/admin/doctors/:id/verify` | `admin` | Approve or reject an operator's verification (`status`, optional `feedback`). Rejection requires `feedback` and clears the verified badge; approval clears previous feedback. Non-operator IDs -> `404`. |
 | `PATCH` | `/api/admin/doctors/:id/badge` | `admin` | Toggle the verified badge (`verifiedBadge`) for approved doctors only; other statuses -> `409`. |
@@ -407,6 +407,7 @@ Response data:
 
 - Add your Stripe **secret key** (`sk_test_...` or `sk_live_...`) to the server `.env` as `STRIPE_SECRET_KEY`. Payments return `503` until it is configured. The **publishable key** (`pk_test_...` / `pk_live_...`) belongs in the Next.js client's `.env.local` as `NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY`.
 - Stripe does not support BDT as a presentment currency, so consultation fees (stored in BDT) are converted to USD `price_data` at `STRIPE_BDT_PER_USD` (default `120`; floored at Stripe's $0.50 minimum). The charged amount/currency are stored on the Payment (`chargeAmount`, `chargeCurrency`) and verified against the Session before marking paid.
+- Admin dashboard revenue (`GET /api/analytics/admin` → `summary.totalRevenue` and `revenueByMonth`) is read live from the connected Stripe account, not from seeded demo payments. It sums successful, paid USD charges net of refunds, converts each charge back to BDT at `STRIPE_BDT_PER_USD` and groups by charge creation month, so it matches Stripe's collected amount. The result is cached for 10 seconds and invalidated immediately when a Checkout Session is confirmed. The response shape is unchanged; paid Payment records are only used as a fallback in automated tests or if Stripe is not configured/unreachable.
 - `FRONTEND_URL` drives browser redirects: success goes to `${FRONTEND_URL}/payments/success?appointmentId=...&session_id={CHECKOUT_SESSION_ID}`, cancel to `${FRONTEND_URL}/payments/cancel?appointmentId=...`.
 - Configure a Stripe webhook endpoint pointing to `POST ${BACKEND_URL}/api/payments/webhook` (for example `https://<your-api-origin>/api/payments/webhook`) and subscribe to `checkout.session.completed`, `checkout.session.async_payment_succeeded`, `checkout.session.async_payment_failed` and `checkout.session.expired`; put the signing secret in `STRIPE_WEBHOOK_SECRET`. Locally: `stripe listen --forward-to localhost:5000/api/payments/webhook`.
 - The success page also calls the authenticated `POST /api/payments/confirm` sync-confirm route, so payment status updates immediately after redirect even if the webhook is delayed or not configured.
@@ -522,7 +523,7 @@ npm test
 npm run build
 ```
 
-- `tests/unit/` covers validation schemas (auth, users, doctors, slots, appointments, AI, admin, payments, contact), Dhaka date/reference helpers, NoSQL sanitizer, serializers (no hash or gateway-field leakage) and the AI emergency pre-check and JSON parser.
+- `tests/unit/` covers validation schemas (auth, users, doctors, slots, appointments, AI, admin, payments, contact), Dhaka date/reference helpers, NoSQL sanitizer, serializers (no hash or gateway-field leakage), Stripe charge conversion + revenue summary aggregation (refunds, currency filter, monthly BDT totals) and the AI emergency pre-check and JSON parser.
 - `tests/integration/http.test.ts` boots the Express app and covers health, 404 envelope, CORS allowlist, Bearer auth rejection, Zod error envelopes, AI/payment validation, Stripe webhook signature rejection, malformed/oversized body handling and serving every doctor's individual bundled licence image.
 
 **Live verification:** the production Atlas database was seeded with `npm run seed -- --force`, and the live deployment was smoke-tested at `https://vonmed-server.vercel.app/api` — `/health` returns `ok`, `/stats/public` returns live seeded counts (12 doctors, 6 departments, 6 patients), `/departments` and `/doctors/featured` respond with expected data, and CORS allows `https://vonmed.vercel.app`.

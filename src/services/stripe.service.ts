@@ -42,6 +42,106 @@ export function computeStripeCharge(amountBdt: number): StripeCharge {
   };
 }
 
+export interface StripeRevenueSummary {
+  /** Gross collected revenue in BDT, converted per successful charge. */
+  totalRevenue: number;
+  /** Gross collected revenue grouped by UTC calendar month (YYYY-MM). */
+  revenueByMonth: { month: string; revenue: number }[];
+  /** Number of successful USD charges included in the totals. */
+  chargeCount: number;
+}
+
+const STRIPE_REVENUE_CACHE_MS = 10_000;
+let stripeRevenueCache: {
+  expiresAt: number;
+  value: StripeRevenueSummary;
+} | null = null;
+
+/**
+ * Pure aggregation over Stripe charges used for the admin dashboard revenue.
+ *
+ * Only successful, paid USD charges count. Each charge is reduced by any
+ * refunded amount, converted to BDT using STRIPE_BDT_PER_USD and rounded to
+ * whole taka before summing so the BDT consultation fees stay exact (e.g.
+ * 667 cents -> ৳800 rather than drifting when cents are summed first).
+ */
+export function summarizeStripeCharges(
+  charges: Stripe.Charge[]
+): StripeRevenueSummary {
+  let totalRevenue = 0;
+  let chargeCount = 0;
+  const byMonth = new Map<string, number>();
+
+  for (const charge of charges) {
+    if (!charge.paid || charge.status !== "succeeded") continue;
+    if (String(charge.currency ?? "").toLowerCase() !== "usd") continue;
+
+    const amountCents = Number(charge.amount ?? 0);
+    const refundedCents = Number(charge.amount_refunded ?? 0);
+    const netCents = amountCents - refundedCents;
+    if (!Number.isFinite(netCents) || netCents <= 0) continue;
+
+    const amountBdt = Math.round(
+      (netCents * env.STRIPE_BDT_PER_USD) / 100
+    );
+    if (amountBdt <= 0) continue;
+
+    const created = Number(charge.created ?? 0);
+    if (!Number.isFinite(created) || created <= 0) continue;
+    const month = new Date(created * 1000).toISOString().slice(0, 7);
+
+    totalRevenue += amountBdt;
+    chargeCount += 1;
+    byMonth.set(month, (byMonth.get(month) ?? 0) + amountBdt);
+  }
+
+  return {
+    totalRevenue,
+    revenueByMonth: [...byMonth.entries()]
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([month, revenue]) => ({ month, revenue })),
+    chargeCount,
+  };
+}
+
+/** Drop the short revenue cache after a payment is marked paid. */
+export function invalidateStripeRevenueCache(): void {
+  stripeRevenueCache = null;
+}
+
+/**
+ * Live Stripe-backed revenue for the admin dashboard. Paginates through all
+ * successful/refunded charges on the configured account (test or live) and
+ * caches the result for a short window to avoid hitting Stripe on every poll.
+ * The payment flow invalidates this cache as soon as a checkout is confirmed.
+ */
+export async function getStripeRevenueSummary(): Promise<StripeRevenueSummary> {
+  if (stripeRevenueCache && stripeRevenueCache.expiresAt > Date.now()) {
+    return stripeRevenueCache.value;
+  }
+
+  const stripe = getStripe();
+  const charges: Stripe.Charge[] = [];
+  let startingAfter: string | undefined;
+
+  for (;;) {
+    const page = await stripe.charges.list({
+      limit: 100,
+      ...(startingAfter ? { starting_after: startingAfter } : {}),
+    });
+    charges.push(...page.data);
+    if (!page.has_more || page.data.length === 0) break;
+    startingAfter = page.data[page.data.length - 1].id;
+  }
+
+  const value = summarizeStripeCharges(charges);
+  stripeRevenueCache = {
+    expiresAt: Date.now() + STRIPE_REVENUE_CACHE_MS,
+    value,
+  };
+  return value;
+}
+
 export interface CreateStripeCheckoutInput {
   paymentId: string;
   appointmentId: string;

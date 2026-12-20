@@ -19,6 +19,7 @@ import {
   createStripeCheckoutSession,
   expireStripeCheckoutSession,
   getStripePaymentIntentId,
+  invalidateStripeRevenueCache,
   retrieveStripeCheckoutSession,
   type StripeCharge,
 } from "./stripe.service";
@@ -415,6 +416,7 @@ export async function confirmPaymentFromSession(
     );
   });
 
+  invalidateStripeRevenueCache();
   return { outcome: "paid", appointmentId, tranId };
 }
 

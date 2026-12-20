@@ -1,3 +1,4 @@
+import { env } from "../config/env";
 import {
   Appointment,
   Payment,
@@ -6,6 +7,7 @@ import {
 } from "../models";
 import { toObjectId } from "../utils/ids";
 import { serializePayment } from "./serializers";
+import { getStripeRevenueSummary } from "./stripe.service";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 type LeanRecord = Record<string, any>;
@@ -271,26 +273,14 @@ interface RoleRow {
   count?: number;
 }
 
-/**
- * Platform-wide admin analytics.
- *
- * Aggregation pipelines (`$match`, `$group`, `$project`, `$lookup`) compute:
- * - summary KPIs across payments, users and appointments (approved doctors
- *   and confirmed/in-progress active appointments)
- * - revenue by month from paid payments
- * - top departments by grouping completed appointments per doctor, joining
- *   appointment → doctor → department and regrouping by department
- * - role breakdown across user accounts
- */
-export async function getAdminAnalytics(): Promise<AdminAnalyticsResult> {
-  const [
-    revenueRows,
-    userRows,
-    activeRows,
-    revenueMonthRows,
-    departmentRows,
-    roleRows,
-  ] = await Promise.all([
+interface AdminRevenueSnapshot {
+  totalRevenue: number;
+  revenueByMonth: AdminRevenuePoint[];
+}
+
+/** Revenue from paid Payment records — fallback when Stripe is unavailable. */
+async function getDatabaseAdminRevenue(): Promise<AdminRevenueSnapshot> {
+  const [revenueRows, revenueMonthRows] = await Promise.all([
     Payment.aggregate<RevenueRow>([
       { $match: { status: "paid" } },
       {
@@ -300,64 +290,6 @@ export async function getAdminAnalytics(): Promise<AdminAnalyticsResult> {
         },
       },
       { $project: { _id: 0, totalRevenue: 1 } },
-    ]),
-    User.aggregate<UserStatsRow>([
-      {
-        $group: {
-          _id: null,
-          totalUsers: { $sum: 1 },
-          totalPatients: {
-            $sum: { $cond: [{ $eq: ["$role", "user"] }, 1, 0] },
-          },
-          totalDoctors: {
-            $sum: {
-              $cond: [
-                {
-                  $and: [
-                    { $eq: ["$role", "operator"] },
-                    {
-                      $eq: [
-                        "$doctorProfile.verificationStatus",
-                        "approved",
-                      ],
-                    },
-                  ],
-                },
-                1,
-                0,
-              ],
-            },
-          },
-          pendingVerifications: {
-            $sum: {
-              $cond: [
-                {
-                  $and: [
-                    { $eq: ["$role", "operator"] },
-                    { $eq: ["$doctorProfile.verificationStatus", "pending"] },
-                  ],
-                },
-                1,
-                0,
-              ],
-            },
-          },
-        },
-      },
-      {
-        $project: {
-          _id: 0,
-          totalUsers: 1,
-          totalPatients: 1,
-          totalDoctors: 1,
-          pendingVerifications: 1,
-        },
-      },
-    ]),
-    Appointment.aggregate<ActiveAppointmentsRow>([
-      { $match: { status: { $in: ["confirmed", "in-progress"] } } },
-      { $group: { _id: null, activeAppointments: { $sum: 1 } } },
-      { $project: { _id: 0, activeAppointments: 1 } },
     ]),
     Payment.aggregate<RevenueMonthRow>([
       { $match: { status: "paid" } },
@@ -381,68 +313,178 @@ export async function getAdminAnalytics(): Promise<AdminAnalyticsResult> {
       { $sort: { _id: 1 } },
       { $project: { _id: 0, month: "$_id", revenue: 1 } },
     ]),
-    Appointment.aggregate<DepartmentRow>([
-      { $match: { status: "completed" } },
-      {
-        $group: {
-          _id: "$doctorId",
-          appointments: { $sum: 1 },
-          revenue: {
-            $sum: {
-              $cond: [{ $eq: ["$paymentStatus", "paid"] }, "$fee", 0],
-            },
-          },
-        },
-      },
-      {
-        $lookup: {
-          from: "users",
-          localField: "_id",
-          foreignField: "_id",
-          as: "doctor",
-        },
-      },
-      { $unwind: "$doctor" },
-      {
-        $lookup: {
-          from: "departments",
-          localField: "doctor.doctorProfile.department",
-          foreignField: "_id",
-          as: "department",
-        },
-      },
-      { $unwind: "$department" },
-      {
-        $group: {
-          _id: "$department._id",
-          name: { $first: "$department.name" },
-          appointments: { $sum: "$appointments" },
-          revenue: { $sum: "$revenue" },
-        },
-      },
-      { $sort: { appointments: -1, revenue: -1, name: 1 } },
-      { $limit: 6 },
-      { $project: { _id: 0, name: 1, appointments: 1, revenue: 1 } },
-    ]),
-    User.aggregate<RoleRow>([
-      {
-        $group: {
-          _id: "$role",
-          count: { $sum: 1 },
-        },
-      },
-      { $project: { _id: 0, role: "$_id", count: 1 } },
-      { $sort: { count: -1, role: 1 } },
-    ]),
   ]);
 
   const revenueRow = revenueRows[0] ?? {};
+  return {
+    totalRevenue: Math.round(safeNumber(revenueRow.totalRevenue)),
+    revenueByMonth: revenueMonthRows.map((row) => ({
+      month: String(row.month ?? ""),
+      revenue: Math.round(safeNumber(row.revenue)),
+    })),
+  };
+}
+
+/**
+ * Admin dashboard revenue comes from the connected Stripe account so the
+ * displayed totals match the exact amount collected through Stripe (USD
+ * charges net of refunds, converted to BDT at STRIPE_BDT_PER_USD). The
+ * Payment ledger is only a fallback for automated tests or environments
+ * where Stripe is not configured / temporarily unreachable.
+ */
+async function getAdminRevenue(): Promise<AdminRevenueSnapshot> {
+  if (env.STRIPE_CONFIGURED && !env.IS_TEST) {
+    try {
+      const stripeRevenue = await getStripeRevenueSummary();
+      return {
+        totalRevenue: stripeRevenue.totalRevenue,
+        revenueByMonth: stripeRevenue.revenueByMonth,
+      };
+    } catch (error) {
+      console.error(
+        "[analytics] Stripe revenue unavailable; using Payment ledger fallback:",
+        error instanceof Error ? error.message : error
+      );
+    }
+  }
+  return getDatabaseAdminRevenue();
+}
+
+/**
+ * Platform-wide admin analytics.
+ *
+ * Aggregation pipelines (`$match`, `$group`, `$project`, `$lookup`) compute:
+ * - summary KPIs across users and appointments (approved doctors and
+ *   confirmed/in-progress active appointments)
+ * - total revenue and revenue by month from live Stripe charges when Stripe
+ *   is configured (paid Payment records as the fallback/test source)
+ * - top departments by grouping completed appointments per doctor, joining
+ *   appointment → doctor → department and regrouping by department
+ * - role breakdown across user accounts
+ */
+export async function getAdminAnalytics(): Promise<AdminAnalyticsResult> {
+  const [revenue, userRows, activeRows, departmentRows, roleRows] =
+    await Promise.all([
+      getAdminRevenue(),
+      User.aggregate<UserStatsRow>([
+        {
+          $group: {
+            _id: null,
+            totalUsers: { $sum: 1 },
+            totalPatients: {
+              $sum: { $cond: [{ $eq: ["$role", "user"] }, 1, 0] },
+            },
+            totalDoctors: {
+              $sum: {
+                $cond: [
+                  {
+                    $and: [
+                      { $eq: ["$role", "operator"] },
+                      {
+                        $eq: [
+                          "$doctorProfile.verificationStatus",
+                          "approved",
+                        ],
+                      },
+                    ],
+                  },
+                  1,
+                  0,
+                ],
+              },
+            },
+            pendingVerifications: {
+              $sum: {
+                $cond: [
+                  {
+                    $and: [
+                      { $eq: ["$role", "operator"] },
+                      { $eq: ["$doctorProfile.verificationStatus", "pending"] },
+                    ],
+                  },
+                  1,
+                  0,
+                ],
+              },
+            },
+          },
+        },
+        {
+          $project: {
+            _id: 0,
+            totalUsers: 1,
+            totalPatients: 1,
+            totalDoctors: 1,
+            pendingVerifications: 1,
+          },
+        },
+      ]),
+      Appointment.aggregate<ActiveAppointmentsRow>([
+        { $match: { status: { $in: ["confirmed", "in-progress"] } } },
+        { $group: { _id: null, activeAppointments: { $sum: 1 } } },
+        { $project: { _id: 0, activeAppointments: 1 } },
+      ]),
+      Appointment.aggregate<DepartmentRow>([
+        { $match: { status: "completed" } },
+        {
+          $group: {
+            _id: "$doctorId",
+            appointments: { $sum: 1 },
+            revenue: {
+              $sum: {
+                $cond: [{ $eq: ["$paymentStatus", "paid"] }, "$fee", 0],
+              },
+            },
+          },
+        },
+        {
+          $lookup: {
+            from: "users",
+            localField: "_id",
+            foreignField: "_id",
+            as: "doctor",
+          },
+        },
+        { $unwind: "$doctor" },
+        {
+          $lookup: {
+            from: "departments",
+            localField: "doctor.doctorProfile.department",
+            foreignField: "_id",
+            as: "department",
+          },
+        },
+        { $unwind: "$department" },
+        {
+          $group: {
+            _id: "$department._id",
+            name: { $first: "$department.name" },
+            appointments: { $sum: "$appointments" },
+            revenue: { $sum: "$revenue" },
+          },
+        },
+        { $sort: { appointments: -1, revenue: -1, name: 1 } },
+        { $limit: 6 },
+        { $project: { _id: 0, name: 1, appointments: 1, revenue: 1 } },
+      ]),
+      User.aggregate<RoleRow>([
+        {
+          $group: {
+            _id: "$role",
+            count: { $sum: 1 },
+          },
+        },
+        { $project: { _id: 0, role: "$_id", count: 1 } },
+        { $sort: { count: -1, role: 1 } },
+      ]),
+    ]);
+
   const userRow = userRows[0] ?? {};
   const activeRow = activeRows[0] ?? {};
 
   return {
     summary: {
-      totalRevenue: Math.round(safeNumber(revenueRow.totalRevenue)),
+      totalRevenue: revenue.totalRevenue,
       totalUsers: Math.round(safeNumber(userRow.totalUsers)),
       totalPatients: Math.round(safeNumber(userRow.totalPatients)),
       totalDoctors: Math.round(safeNumber(userRow.totalDoctors)),
@@ -451,10 +493,7 @@ export async function getAdminAnalytics(): Promise<AdminAnalyticsResult> {
       ),
       activeAppointments: Math.round(safeNumber(activeRow.activeAppointments)),
     },
-    revenueByMonth: revenueMonthRows.map((row) => ({
-      month: String(row.month ?? ""),
-      revenue: Math.round(safeNumber(row.revenue)),
-    })),
+    revenueByMonth: revenue.revenueByMonth,
     topDepartments: departmentRows.map((row) => ({
       name: String(row.name ?? ""),
       appointments: Math.round(safeNumber(row.appointments)),
