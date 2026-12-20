@@ -50,7 +50,7 @@ server/
 |-- vercel.json               # Vercel config (Express framework preset, region, headers)
 |-- .env.example              # Template only - never commit .env
 |-- public/
-|   `-- licenses/             # Bundled sample licence images (PNG) and PDFs for seeded doctors
+|   `-- licenses/             # 15 individual demo certificate PNGs (one per seeded doctor)
 |-- scripts/
 |   `-- seed.ts               # Idempotent demo seed
 |-- src/
@@ -127,7 +127,7 @@ npm run build
 npm start
 ```
 
-`npm run build` compiles `src/` to `dist/`; `npm start` runs `node dist/server.js`. The bundled licence images and PDFs are served from `public/licenses` relative to the repo root, so keep `public/` alongside `dist/` when deploying.
+`npm run build` compiles `src/` to `dist/`; `npm start` runs `node dist/server.js`. The bundled licence images are served from `public/licenses` relative to the repo root, so keep `public/` alongside `dist/` when deploying.
 
 ### Scripts
 
@@ -187,7 +187,7 @@ Without `--force`, the seed refuses to run when `NODE_ENV=production` and exits 
 - **Accounts**
   - Admin from `ADMIN_NAME` / `ADMIN_EMAIL` / `ADMIN_PASSWORD`
   - **12 approved doctors** (2 per department) across Dhaka, Chattogram, Sylhet, Khulna and Rajshahi, with BMDC licence numbers, clinics, fees ৳800-৳3000, 6-22 years experience, bios, treated conditions and a mix of verified badges. The first is the demo operator **Dr. Farhana Rahman** (Cardiology, Square Hospital, Dhaka, 14 years, fee ৳1500, verified badge).
-  - **3 pending doctor applications** with `licenseNumber` and `licenseDocumentUrl` pointing to the bundled demo certificate images at `public/licenses/sample-license-{1,2,3}.png`, served at `${BACKEND_URL}/licenses/...` so admin verification cards render an inline preview. The same-numbered PDF versions remain available alongside them.
+  - **3 pending doctor applications** with `licenseNumber`, `clinicName` and a `licenseDocumentUrl` pointing to their own bundled certificate image at `public/licenses/license-bmdc-a-<number>.png`, served at `${BACKEND_URL}/licenses/...` so admin verification cards render an inline preview. Every approved doctor also has their own matching certificate image.
   - **5 patients**: the demo patient **Tanvir Ahmed** plus 4 supporting patients for realistic history and reviews.
 - **Slots** for every approved doctor across the next 14 days (today through today + 13), skipping Friday and Saturday (Bangladesh weekend), with non-overlapping 30-minute times and mixed `in-person` / `online` modes.
 - **Completed consultation history** for every approved doctor (past 5-30 days) with paid payments, `attendance: "present"`, realistic prescriptions on selected visits and 4-5 star reviews. Doctor `ratingAvg` / `ratingCount` are recomputed from these reviews.
@@ -207,7 +207,7 @@ Without `--force`, the seed refuses to run when `NODE_ENV=production` and exits 
 - Seeded users' passwords are hashed with bcrypt (12 rounds) even on upsert so credentials always work after a re-seed.
 - The script prints a summary and the demo credentials when it finishes.
 
-> The seed expects the certificate images in `public/licenses/` to exist (they are committed) and `BACKEND_URL` to be the URL clients can reach, so admin licence previews display and open correctly.
+> The seed derives each doctor's certificate URL from `licenseNumber` (`public/licenses/license-bmdc-a-<number>.png`, all 15 committed) and expects `BACKEND_URL` to be the URL clients can reach, so admin licence previews display and open correctly.
 
 ---
 
@@ -266,7 +266,7 @@ Additional seeded accounts (same passwords as their role):
 | `GET` | `/api/testimonials` | Public | Featured testimonials (`limit` 1-12, default 8). |
 | `POST` | `/api/contact` | Public | Validated support ticket (`name`, `email`, `phone?`, `subject`, `message`) stored as `new`. |
 | `POST` | `/api/ai/chat` | Public (30/15 min) | Vonmed AI triage chat (see [AI chat](#ai-chat)). |
-| `GET` | `/licenses/:file` | Public static | Bundled sample licence PNG images (plus PDF copies) for seeded doctors. Outside `/api`. |
+| `GET` | `/licenses/:file` | Public static | Individual bundled sample licence PNG images for seeded doctors (named after each BMDC number). Outside `/api`. |
 
 **Challenge 4 - doctor search (`GET /api/doctors`)** - only `role: "operator"` accounts that are not suspended and have `verificationStatus: "approved"` are exposed. Query parameters:
 
@@ -437,7 +437,7 @@ Steps:
    - `MONGODB_URI` -> MongoDB Atlas URI; allow Render egress (or `0.0.0.0/0`) in Atlas network access.
    - `JWT_SECRET` -> long random secret, identical to the value configured in the Next.js client.
    - `FRONTEND_URL` -> deployed client origin(s), comma-separated, no trailing slash. Add localhost as an extra entry only if you need local frontend access to the deployed API.
-   - `BACKEND_URL` -> `https://<your-service>.onrender.com` (no `/api`, no trailing slash) **before** seeding, so seeded licence PDF URLs resolve publicly.
+   - `BACKEND_URL` -> `https://<your-service>.onrender.com` (no `/api`, no trailing slash) **before** seeding, so seeded licence image URLs resolve publicly.
    - `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET` (and optional `STRIPE_BDT_PER_USD`); add the Gemini, ImgBB and Google client credentials.
 5. Deploy, confirm `GET https://<your-service>.onrender.com/api/health` returns `{ "success": true, "data": { "status": "ok", ... } }`.
 6. Open the Render Shell and run the seed once against the production database:
@@ -449,7 +449,7 @@ Steps:
    `--force` is required because `NODE_ENV=production`; the demo transactional collections are reset before regeneration. The shell prints the seeded credentials.
 7. Set `NEXT_PUBLIC_API_URL` in the client deployment to the public API URL (`https://<your-service>.onrender.com/api`) and keep `FRONTEND_URL` in sync with the client origin.
 
-Notes: Render's free tier spins down when idle, so the first request may take several seconds; use a paid instance or keep-alive ping if that matters. Bundled PDFs live in `public/licenses/` and are served by the running server; no persistent disk is required.
+Notes: Render's free tier spins down when idle, so the first request may take several seconds; use a paid instance or keep-alive ping if that matters. Bundled certificate images live in `public/licenses/` and are served by the running server; no persistent disk is required.
 
 ---
 
@@ -487,7 +487,7 @@ Steps:
 How it works on Vercel:
 
 - Vercel detects Express from `src/app.ts` and runs the whole Express app as one function. Because serverless functions have no boot step, the `ensureDbConnection` middleware connects Mongoose lazily (sharing one in-flight/cached connection per function instance) before any `/api` route runs. `/api/health` stays database-free.
-- Files in `public/` are served by Vercel's CDN, so `/licenses/sample-license-*.png` and `.pdf` keep working without `express.static()`. Requests under `/api` and unknown paths are routed to the Express function.
+- Files in `public/` are served by Vercel's CDN, so `/licenses/license-bmdc-a-*.png` keep working without `express.static()`. Requests under `/api` and unknown paths are routed to the Express function.
 - Vercel caps function request bodies at 4.5 MB, so image uploads must stay under that size even though the API allows up to 5 MB.
 
 ---
@@ -523,7 +523,7 @@ npm run build
 ```
 
 - `tests/unit/` covers validation schemas (auth, users, doctors, slots, appointments, AI, admin, payments, contact), Dhaka date/reference helpers, NoSQL sanitizer, serializers (no hash or gateway-field leakage) and the AI emergency pre-check and JSON parser.
-- `tests/integration/http.test.ts` boots the Express app and covers health, 404 envelope, CORS allowlist, Bearer auth rejection, Zod error envelopes, AI/payment validation, Stripe webhook signature rejection, malformed/oversized body handling and bundled licence PDF serving.
+- `tests/integration/http.test.ts` boots the Express app and covers health, 404 envelope, CORS allowlist, Bearer auth rejection, Zod error envelopes, AI/payment validation, Stripe webhook signature rejection, malformed/oversized body handling and serving every doctor's individual bundled licence image.
 
 **Live verification:** the production Atlas database was seeded with `npm run seed -- --force`, and the live deployment was smoke-tested at `https://vonmed-server.vercel.app/api` — `/health` returns `ok`, `/stats/public` returns live seeded counts (12 doctors, 6 departments, 6 patients), `/departments` and `/doctors/featured` respond with expected data, and CORS allows `https://vonmed.vercel.app`.
 
@@ -533,4 +533,4 @@ npm run build
 
 ## License / attribution
 
-Demo project for the Programming Hero Milestone assignment. Bundled certificate images and PDFs in `public/licenses/` are clearly marked sample documents and are not real medical licences.
+Demo project for the Programming Hero Milestone assignment. Bundled certificate images in `public/licenses/` are clearly marked sample documents and are not real medical licences.

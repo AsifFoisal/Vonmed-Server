@@ -128,7 +128,6 @@ interface DoctorSpec {
   experienceYears: number;
   fee: number;
   licenseNumber: string;
-  licenseDocumentUrl: string;
   conditionsTreated: string[];
   verificationStatus: VerificationStatus;
   verifiedBadge: boolean;
@@ -162,7 +161,6 @@ const DOCTORS: readonly DoctorSpec[] = [
     experienceYears: 14,
     fee: 1500,
     licenseNumber: "BMDC-A-45123",
-    licenseDocumentUrl: licenseUrl("sample-license-1.png"),
     conditionsTreated: ["Chest pain", "Hypertension", "Heart failure", "Arrhythmia"],
     verificationStatus: "approved",
     verifiedBadge: true,
@@ -179,7 +177,6 @@ const DOCTORS: readonly DoctorSpec[] = [
     experienceYears: 18,
     fee: 2500,
     licenseNumber: "BMDC-A-38940",
-    licenseDocumentUrl: licenseUrl("sample-license-2.png"),
     conditionsTreated: [
       "Coronary artery disease",
       "High cholesterol",
@@ -201,7 +198,6 @@ const DOCTORS: readonly DoctorSpec[] = [
     experienceYears: 12,
     fee: 2200,
     licenseNumber: "BMDC-A-51207",
-    licenseDocumentUrl: licenseUrl("sample-license-3.png"),
     conditionsTreated: ["Migraine", "Epilepsy", "Stroke rehabilitation", "Peripheral neuropathy"],
     verificationStatus: "approved",
     verifiedBadge: true,
@@ -218,7 +214,6 @@ const DOCTORS: readonly DoctorSpec[] = [
     experienceYears: 16,
     fee: 2000,
     licenseNumber: "BMDC-A-33418",
-    licenseDocumentUrl: licenseUrl("sample-license-1.png"),
     conditionsTreated: ["Parkinson's disease", "Memory loss", "Vertigo", "Tremor"],
     verificationStatus: "approved",
     verifiedBadge: false,
@@ -235,7 +230,6 @@ const DOCTORS: readonly DoctorSpec[] = [
     experienceYears: 11,
     fee: 1200,
     licenseNumber: "BMDC-A-54882",
-    licenseDocumentUrl: licenseUrl("sample-license-2.png"),
     conditionsTreated: ["Child fever", "Vaccination guidance", "Growth concerns", "Pediatric asthma"],
     verificationStatus: "approved",
     verifiedBadge: true,
@@ -252,7 +246,6 @@ const DOCTORS: readonly DoctorSpec[] = [
     experienceYears: 9,
     fee: 800,
     licenseNumber: "BMDC-A-60117",
-    licenseDocumentUrl: licenseUrl("sample-license-3.png"),
     conditionsTreated: ["Newborn care", "Child diarrhoea", "Child nutrition", "Food allergies"],
     verificationStatus: "approved",
     verifiedBadge: true,
@@ -269,7 +262,6 @@ const DOCTORS: readonly DoctorSpec[] = [
     experienceYears: 8,
     fee: 1500,
     licenseNumber: "BMDC-A-58903",
-    licenseDocumentUrl: licenseUrl("sample-license-1.png"),
     conditionsTreated: ["Acne", "Eczema", "Psoriasis", "Hair fall"],
     verificationStatus: "approved",
     verifiedBadge: true,
@@ -286,7 +278,6 @@ const DOCTORS: readonly DoctorSpec[] = [
     experienceYears: 13,
     fee: 1300,
     licenseNumber: "BMDC-A-41126",
-    licenseDocumentUrl: licenseUrl("sample-license-2.png"),
     conditionsTreated: ["Fungal infections", "Vitiligo", "Allergic dermatitis", "Scabies"],
     verificationStatus: "approved",
     verifiedBadge: false,
@@ -303,7 +294,6 @@ const DOCTORS: readonly DoctorSpec[] = [
     experienceYears: 20,
     fee: 2800,
     licenseNumber: "BMDC-A-29874",
-    licenseDocumentUrl: licenseUrl("sample-license-3.png"),
     conditionsTreated: ["Knee pain", "Fracture care", "Lower back pain", "Sports injuries"],
     verificationStatus: "approved",
     verifiedBadge: true,
@@ -320,7 +310,6 @@ const DOCTORS: readonly DoctorSpec[] = [
     experienceYears: 10,
     fee: 1800,
     licenseNumber: "BMDC-A-57730",
-    licenseDocumentUrl: licenseUrl("sample-license-1.png"),
     conditionsTreated: ["Shoulder pain", "Osteoarthritis", "Spine disorders", "Physiotherapy guidance"],
     verificationStatus: "approved",
     verifiedBadge: false,
@@ -337,7 +326,6 @@ const DOCTORS: readonly DoctorSpec[] = [
     experienceYears: 22,
     fee: 3000,
     licenseNumber: "BMDC-A-27455",
-    licenseDocumentUrl: licenseUrl("sample-license-2.png"),
     conditionsTreated: ["Diabetes", "Hypertension", "Fever of unknown origin", "Thyroid disorders"],
     verificationStatus: "approved",
     verifiedBadge: true,
@@ -354,7 +342,6 @@ const DOCTORS: readonly DoctorSpec[] = [
     experienceYears: 6,
     fee: 1000,
     licenseNumber: "BMDC-A-62341",
-    licenseDocumentUrl: licenseUrl("sample-license-3.png"),
     conditionsTreated: [
       "Common cold and flu",
       "Gastric problems",
@@ -378,7 +365,6 @@ const DOCTORS: readonly DoctorSpec[] = [
     experienceYears: 6,
     fee: 1000,
     licenseNumber: "BMDC-A-78231",
-    licenseDocumentUrl: licenseUrl("sample-license-1.png"),
     conditionsTreated: ["Chest discomfort", "Hypertension", "High cholesterol"],
     verificationStatus: "pending",
     verifiedBadge: false,
@@ -395,7 +381,6 @@ const DOCTORS: readonly DoctorSpec[] = [
     experienceYears: 7,
     fee: 1200,
     licenseNumber: "BMDC-A-81456",
-    licenseDocumentUrl: licenseUrl("sample-license-2.png"),
     conditionsTreated: ["Acne", "Eczema", "Skin allergies"],
     verificationStatus: "pending",
     verifiedBadge: false,
@@ -412,7 +397,6 @@ const DOCTORS: readonly DoctorSpec[] = [
     experienceYears: 8,
     fee: 1000,
     licenseNumber: "BMDC-A-84977",
-    licenseDocumentUrl: licenseUrl("sample-license-3.png"),
     conditionsTreated: ["Fever", "Diabetes follow-up", "Respiratory infections"],
     verificationStatus: "pending",
     verifiedBadge: false,
@@ -741,7 +725,10 @@ async function seedUsers(
       {
         department: departmentId,
         licenseNumber: spec.licenseNumber,
-        licenseDocumentUrl: spec.licenseDocumentUrl,
+        // Every seeded doctor gets their own certificate image named after their BMDC number.
+        licenseDocumentUrl: licenseUrl(
+          `license-${spec.licenseNumber.toLowerCase()}.png`
+        ),
         clinicName: spec.clinicName,
         experienceYears: spec.experienceYears,
         fee: spec.fee,

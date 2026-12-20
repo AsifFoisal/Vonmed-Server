@@ -1,6 +1,7 @@
 import "../helpers/env";
 import test from "node:test";
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import http from "node:http";
 import type { AddressInfo } from "node:net";
 
@@ -207,16 +208,42 @@ test("malformed JSON and oversized bodies return clean 400/413 envelopes", async
   assert.match(oversized.body.message, /too large/i);
 });
 
-test("bundled sample licence images and PDFs are served for seeded doctor profiles", async () => {
-  const response = await fetch(`${baseUrl}/licenses/sample-license-1.png`);
-  assert.equal(response.status, 200);
-  assert.match(response.headers.get("content-type") ?? "", /image\/png/);
-  const bytes = Buffer.from(await response.arrayBuffer());
-  assert.equal(bytes.subarray(0, 8).toString("hex"), "89504e470d0a1a0a");
+test("each seeded doctor has an individual bundled certificate PNG", async () => {
+  const licenseNumbers = [
+    "BMDC-A-27455",
+    "BMDC-A-29874",
+    "BMDC-A-33418",
+    "BMDC-A-38940",
+    "BMDC-A-41126",
+    "BMDC-A-45123",
+    "BMDC-A-51207",
+    "BMDC-A-54882",
+    "BMDC-A-57730",
+    "BMDC-A-58903",
+    "BMDC-A-60117",
+    "BMDC-A-62341",
+    "BMDC-A-78231",
+    "BMDC-A-81456",
+    "BMDC-A-84977",
+  ];
+  const hashes = new Set<string>();
 
-  const pdf = await fetch(`${baseUrl}/licenses/sample-license-1.pdf`);
-  assert.equal(pdf.status, 200);
-  assert.match(pdf.headers.get("content-type") ?? "", /application\/pdf/);
-  const pdfBytes = Buffer.from(await pdf.arrayBuffer());
-  assert.equal(pdfBytes.subarray(0, 4).toString("utf8"), "%PDF");
+  for (const licenseNumber of licenseNumbers) {
+    const file = `license-${licenseNumber.toLowerCase()}.png`;
+    const response = await fetch(`${baseUrl}/licenses/${file}`);
+    assert.equal(response.status, 200, file);
+    assert.match(response.headers.get("content-type") ?? "", /image\/png/);
+    const bytes = Buffer.from(await response.arrayBuffer());
+    assert.equal(
+      bytes.subarray(0, 8).toString("hex"),
+      "89504e470d0a1a0a",
+      file
+    );
+    hashes.add(createHash("sha256").update(bytes).digest("hex"));
+  }
+
+  assert.equal(hashes.size, 15, "every doctor certificate image should be unique");
+
+  const oldShared = await fetch(`${baseUrl}/licenses/sample-license-1.png`);
+  assert.equal(oldShared.status, 404);
 });
